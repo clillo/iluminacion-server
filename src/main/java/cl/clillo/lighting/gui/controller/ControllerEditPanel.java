@@ -1,8 +1,6 @@
 package cl.clillo.lighting.gui.controller;
 
 import cl.clillo.lighting.executor.IOS2LEventListener;
-import cl.clillo.lighting.executor.OS2LStepExecutor;
-import cl.clillo.lighting.executor.QLCSequenceExecutor;
 import cl.clillo.lighting.external.midi.MidiShiftBank;
 import cl.clillo.lighting.model.QLCDirection;
 import cl.clillo.lighting.model.QLCRunOrder;
@@ -196,18 +194,10 @@ public class ControllerEditPanel extends JPanel implements ActionListener, Butto
         if (sequenceSelected == null)
             return;
 
+        sequenceSelected.getShow().setExecuting(false);
         sequenceSelected.setDirection(direction);
         sequenceSelected.setRunOrder(runOrder);
-        sequenceSelected.setVdjType(type);
-
-        sequenceSelected.getShow().setExecuting(false);
-
-        if (type != IOS2LEventListener.Type.UNIVERSAL) {
-            sequenceSelected.getShow().setVdjType(type);
-            sequenceSelected.getShow().setStepExecutor(new OS2LStepExecutor(sequenceSelected.getShow()));
-        } else
-            sequenceSelected.getShow().setStepExecutor(new QLCSequenceExecutor(sequenceSelected.getShow()));
-
+        sequenceSelected.getShow().setVdjType(type);
         sequenceSelected.getShow().setExecuting(true);
 
     }

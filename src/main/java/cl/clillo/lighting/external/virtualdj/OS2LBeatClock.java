@@ -17,6 +17,7 @@ public final class OS2LBeatClock {
     private Cue cue;
     private PendingCue pendingCue;
     private long cueRevision;
+    private long beatSerial;
 
     OS2LBeatClock(LongSupplier time) {
         this.time = time;
@@ -49,6 +50,7 @@ public final class OS2LBeatClock {
                 TimeUnit.MILLISECONDS.toNanos(1500), TimeUnit.SECONDS.toNanos(6));
         source = sender;
         last = new Beat(index, pos, bpm, change, strength, now, timeout);
+        beatSerial++;
         if (resynced || (cue != null && index >= cue.autoAt)) cue = null;
         if (pendingCue != null) {
             if (pendingCue.source == sender && now - pendingCue.receivedAt < PENDING_CUE_NANOS) {
@@ -106,10 +108,20 @@ public final class OS2LBeatClock {
                 remaining > 0, remaining / 1_000_000.0, cue);
     }
 
+    public synchronized PlaybackBeat playbackBeat() {
+        long now = time.getAsLong();
+        if (!isFresh(now)) return null;
+        return new PlaybackBeat(beatSerial, last.pos, last.receivedAt, NANOS_PER_MINUTE / last.bpm,
+                beatPhase(now));
+    }
+
     private double beatAt(long sampleTime) {
+        return last.index + beatPhase(sampleTime);
+    }
+
+    private double beatPhase(long sampleTime) {
         // El siguiente beat musical solo empieza cuando llega otro evento.
-        double phase = Math.min(.999999, (sampleTime - last.receivedAt) * last.bpm / NANOS_PER_MINUTE);
-        return last.index + phase;
+        return Math.min(.999999, (sampleTime - last.receivedAt) * last.bpm / NANOS_PER_MINUTE);
     }
 
     private record Beat(long index, int pos, double bpm, boolean change, Double strength, long receivedAt,
@@ -118,6 +130,8 @@ public final class OS2LBeatClock {
     private record PendingCue(Object source, String mode, long receivedAt) { }
 
     public record Cue(String mode, double startBeat, long autoAt, long revision) { }
+
+    public record PlaybackBeat(long serial, int pos, long receivedAtNanos, double periodNanos, double phase) { }
 
     public record Snapshot(double beat, int pos, double bpm, boolean change, Double strength,
                            boolean active, double expiresInMs, Cue cue) { }

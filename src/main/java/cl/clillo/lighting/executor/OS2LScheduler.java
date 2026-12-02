@@ -138,7 +138,8 @@ public class OS2LScheduler extends Thread implements VDJBMPEvent {
 
     private void broadcastBeat(IOS2LEventListener.Type type){
         for (Show show : showList) {
-            if (show.isExecuting() && show.getVdjType() == type) {
+            if (show.isExecuting() && show.getVdjType() == type &&
+                    !(show.getStepExecutor() instanceof QLCSequenceExecutor)) {
                 show.getStepExecutor().executeOS2LScheduler();
             }
         }

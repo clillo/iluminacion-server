@@ -16,17 +16,16 @@ import javax.swing.JPanel;
 import javax.swing.JRadioButton;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
-import javax.swing.event.ChangeEvent;
-import javax.swing.event.ChangeListener;
 import java.awt.Color;
 import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.ItemEvent;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
 @Slf4j
-public class ControllerSeqPanel extends JPanel implements ActionListener, ChangeListener, VDJBMPEvent {
+public class ControllerSeqPanel extends JPanel implements ActionListener, VDJBMPEvent {
 
     private final RunOrderTypePicker runOrderTypePicker = new RunOrderTypePicker();
 
@@ -45,6 +44,7 @@ public class ControllerSeqPanel extends JPanel implements ActionListener, Change
     private final JButton btnEdit = new JButton();
 
     private Show showSelected;
+    private boolean updatingClock;
 
     private PositionAdjustable positionAdjustable;
     private static final int MAX_MESSAGES = 5;
@@ -104,6 +104,23 @@ public class ControllerSeqPanel extends JPanel implements ActionListener, Change
     public void setShowSelected(final Show showSelected) {
         this.showSelected = showSelected;
 
+        updatingClock = true;
+        try {
+            var type = showSelected == null ? null : showSelected.getVdjType();
+            switch (type == null ? IOS2LEventListener.Type.UNIVERSAL : type) {
+                case UNIVERSAL -> universalTime.setSelected(true);
+                case BEAT_X_1 -> beatX1.setSelected(true);
+                case BEAT_X_2 -> beatX2.setSelected(true);
+                case BEAT_X_4 -> beatX4.setSelected(true);
+                case BEAT_X_8 -> beatX8.setSelected(true);
+                case BEAT_X_16 -> beatX16.setSelected(true);
+                case BEAT_D_2 -> beatD2.setSelected(true);
+                case BEAT_D_4 -> beatD4.setSelected(true);
+            }
+        } finally {
+            updatingClock = false;
+        }
+
         try{
             runOrderTypePicker.setVisible(true);
             runOrderTypePicker.selectShow(showSelected);
@@ -116,7 +133,9 @@ public class ControllerSeqPanel extends JPanel implements ActionListener, Change
         javax.swing.ButtonGroup bg = new javax.swing.ButtonGroup();
         for (JRadioButton rb: buttons) {
             bg.add(rb);
-            rb.addChangeListener(this);
+            rb.addItemListener(event -> {
+                if (event.getStateChange() == ItemEvent.SELECTED) selectClock();
+            });
             panelDimmers.add(rb);
         }
 
@@ -172,9 +191,8 @@ public class ControllerSeqPanel extends JPanel implements ActionListener, Change
         return positionAdjustable;
     }
 
-    @Override
-    public void stateChanged(ChangeEvent e) {
-        if (changeDirectionRunOrderListener!=null)
+    private void selectClock() {
+        if (!updatingClock && changeDirectionRunOrderListener!=null)
             changeDirectionRunOrderListener.change(runOrderTypePicker.getRunOrderSelected(),
                     runOrderTypePicker.getDirectionSelected(), getType(), runOrderTypePicker.getSpeedSelected());
 

@@ -20,7 +20,7 @@ public abstract class AbstractExecutor {
     private final Dmx dmx = Dmx.getInstance();
     protected final Show show;
     protected int actualStep;
-    private final int totalSteps;
+    private int totalSteps;
     protected QLCDirection direction;
     protected QLCRunOrder runOrder;
     protected boolean executing;
@@ -101,6 +101,10 @@ public abstract class AbstractExecutor {
     }
 
     private void calcRandomNextStep(){
+        if (totalSteps <= 0) {
+            actualStep = 0;
+            return;
+        }
         int next = actualStep;
         while (next==actualStep)
             next = random.nextInt(totalSteps+1);
@@ -108,6 +112,10 @@ public abstract class AbstractExecutor {
     }
 
     public void executeOS2LScheduler(){}
+
+    protected void useStepCount(int count) {
+        totalSteps = count - 1;
+    }
 
     private void forward(){
         actualStep++;

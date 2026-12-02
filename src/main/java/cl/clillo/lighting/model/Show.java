@@ -15,10 +15,11 @@ public class Show implements Comparable<Show> {
 
     private int id;
     private String name;
-    private long nextExecutionTime;
-    private boolean executing;
+    private volatile long nextExecutionTime;
+    private volatile boolean executing;
+    private volatile long startedAtNanos;
     private AbstractExecutor stepExecutor;
-    private boolean firstTimeExecution;
+    private volatile boolean firstTimeExecution;
     private QLCFunction function;
     private List<Show> uniqueShow;
     private int[] dimmerChannels;
@@ -68,6 +69,10 @@ public class Show implements Comparable<Show> {
         return this.executing;
     }
 
+    public long getStartedAtNanos() {
+        return startedAtNanos;
+    }
+
     public AbstractExecutor getStepExecutor() {
         return this.stepExecutor;
     }
@@ -93,19 +98,16 @@ public class Show implements Comparable<Show> {
     }
 
     public void setExecuting(boolean executing) {
-        boolean isAlreadyExecuting = this.executing;
-        this.executing = executing;
         this.nextExecutionTime = -1;
-        if (executing && !isAlreadyExecuting)
+        if (executing && !this.executing) {
+            startedAtNanos = System.nanoTime();
             setFirstTimeExecution(true);
+        }
+        this.executing = executing;
     }
 
     public void setExecuteOneTime(boolean executing) {
-        boolean isAlreadyExecuting = this.executing;
-        this.executing = executing;
-        this.nextExecutionTime = -1;
-        if (executing && !isAlreadyExecuting)
-            setFirstTimeExecution(true);
+        setExecuting(executing);
     }
 
     public void setStepExecutor(AbstractExecutor stepExecutor) {
@@ -139,11 +141,12 @@ public class Show implements Comparable<Show> {
     }
 
     public void setVdjType(IOS2LEventListener.Type vdjType) {
-        this.vdjType = vdjType;
+        if (function instanceof QLCSequence sequence) sequence.setVdjType(vdjType);
+        else this.vdjType = vdjType;
     }
 
     public IOS2LEventListener.Type getVdjType() {
-        return vdjType;
+        return function instanceof QLCSequence sequence ? sequence.getVdjType() : vdjType;
     }
 
     @Override

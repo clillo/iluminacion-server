@@ -35,7 +35,8 @@ public class QLCSequence extends QLCFunction implements Sequenceable{
     private final QLCScene boundScene;
     private final QLCSpeed qlcSpeed;
     private final Set<Integer> dimmerChannelSet;
-    private IOS2LEventListener.Type vdjType;
+    @Getter
+    private volatile IOS2LEventListener.Type vdjType;
     @Getter
     private Boolean useRandomColors = false;
     @Getter
@@ -216,9 +217,15 @@ public class QLCSequence extends QLCFunction implements Sequenceable{
      */
     public static QLCSequence readFromJson(final FixtureListBuilder fixtureListBuilder, final File file) throws IOException {
         final JsonNode root = ConfigJsonIO.readTree(file);
-        if (!ConfigJsonIO.isBeeEyeEffect(root))
-            return readFromChannelJson(fixtureListBuilder, root);
+        final QLCSequence sequence = ConfigJsonIO.isBeeEyeEffect(root)
+                ? readFromBeeEyeJson(fixtureListBuilder, root) : readFromChannelJson(fixtureListBuilder, root);
+        final String vdjType = ConfigJsonIO.text(root, "vdjType", null);
+        if (vdjType != null) sequence.setVdjType(IOS2LEventListener.Type.valueOf(vdjType));
+        return sequence;
+    }
 
+    private static QLCSequence readFromBeeEyeJson(final FixtureListBuilder fixtureListBuilder, final JsonNode root)
+            throws IOException {
         final ObjectMapper mapper = ConfigJsonIO.mapper();
         final EffectJson effect = mapper.treeToValue(root, EffectJson.class);
 
@@ -416,9 +423,6 @@ public class QLCSequence extends QLCFunction implements Sequenceable{
                 qlcStepList,
                 null,
                 QLCSpeed.builder().build());
-        final String vdjType = ConfigJsonIO.text(root, "vdjType", null);
-        if (vdjType != null)
-            sequence.setVdjType(IOS2LEventListener.Type.valueOf(vdjType));
         return sequence;
     }
 

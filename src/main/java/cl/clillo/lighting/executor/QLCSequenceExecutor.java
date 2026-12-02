@@ -2,13 +2,15 @@ package cl.clillo.lighting.executor;
 
 import cl.clillo.lighting.config.FixtureListBuilder;
 import cl.clillo.lighting.external.dmx.Dmx;
+import cl.clillo.lighting.external.virtualdj.OS2LBeatClock.PlaybackBeat;
 import cl.clillo.lighting.model.ColorsCatalog;
+import cl.clillo.lighting.model.QLCDirection;
+import cl.clillo.lighting.model.QLCFakeStep;
 import cl.clillo.lighting.model.QLCPoint;
 import cl.clillo.lighting.model.QLCSequence;
 import cl.clillo.lighting.model.QLCStep;
 import cl.clillo.lighting.model.Show;
 import cl.clillo.lighting.model.ShowCollection;
-import lombok.extern.log4j.Log4j2;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.List;
@@ -21,18 +23,77 @@ public class QLCSequenceExecutor extends AbstractExecutor {
     private final QLCSequence sequence;
     private final Random random = new Random();
     private final Dmx dmx = Dmx.getInstance();
+    private List<QLCStep> steps;
+    private long lastBeatSerial;
+    private int lastSubdivision;
 
     public QLCSequenceExecutor(final Show show) {
         super(show, ((QLCSequence)show.getFunction()).getQlcStepList());
         sequence = show.getFunction();
+        steps = sequence.getQlcStepList();
+    }
+
+    void tick(long now, PlaybackBeat beat) {
+        var mode = show.getVdjType();
+        if (mode == null || mode == IOS2LEventListener.Type.UNIVERSAL || beat == null) {
+            if (show.getNextExecutionTime() < now) {
+                useSteps(sequence.getQlcStepList());
+                executeStep(now);
+            }
+            return;
+        }
+
+        int beatsPerStep = switch (mode) {
+            case BEAT_X_2 -> 2;
+            case BEAT_X_4 -> 4;
+            case BEAT_X_8 -> 8;
+            case BEAT_X_16 -> 16;
+            default -> 1;
+        };
+        int subdivisions = switch (mode) {
+            case BEAT_D_2 -> 2;
+            case BEAT_D_4 -> 4;
+            default -> 1;
+        };
+        if (Math.floorMod(beat.pos(), beatsPerStep) != 0) return;
+        int subdivision = (int) (beat.phase() * subdivisions);
+        long pulseTime = beat.receivedAtNanos() + (long) (subdivision * beat.periodNanos() / subdivisions);
+        if (pulseTime - show.getStartedAtNanos() < 0 ||
+                (beat.serial() == lastBeatSerial && subdivision == lastSubdivision)) return;
+
+        lastBeatSerial = beat.serial();
+        lastSubdivision = subdivision;
+        useSteps(sequence.getQlcStepWithoutFade());
+        executeStep(now);
+    }
+
+    private void useSteps(List<QLCStep> next) {
+        if (steps == next) return;
+        if (!steps.isEmpty() && !show.isFirstTimeExecution()) {
+            int index = actualStep;
+            int direction = sequence.getDirection() == QLCDirection.BACKWARD ? -1 : 1;
+            while (steps.get(index) instanceof QLCFakeStep) {
+                index = Math.floorMod(index + direction, steps.size());
+            }
+            actualStep = next.indexOf(steps.get(index));
+        }
+        steps = next;
+        useStepCount(steps.size());
     }
 
     @Override
     public void executeDefaultScheduler() {
+        useSteps(sequence.getQlcStepList());
+        executeStep(System.currentTimeMillis());
+    }
 
+    private void executeStep(long now) {
+        if (steps.isEmpty()) return;
+        direction = sequence.getDirection();
+        runOrder = sequence.getRunOrder();
         preExecuteDefaultScheduler();
 
-        final QLCStep step = sequence.getQlcStepList().get(actualStep);
+        final QLCStep step = steps.get(actualStep);
 
    //     log.info("executing {} sequence {}: id [{}] step id[{}] Points: {}", show.getName(), actualStep, sequence.getId(), step.getId(), step.getPointList());
         log.info("executing {} sequence {}: id [{}] step id[{}] Direction: {} Run Order: {}", show.getName(), actualStep, sequence.getId(), step.getId(), sequence.getDirection(), sequence.getRunOrder());
@@ -44,7 +105,7 @@ public class QLCSequenceExecutor extends AbstractExecutor {
 
         postExecuteDefaultScheduler(step);
 
-        show.setNextExecutionTime(System.currentTimeMillis() + step.getFadeIn() + step.getHold() + step.getFadeOut());
+        show.setNextExecutionTime(now + step.getFadeIn() + step.getHold() + step.getFadeOut());
     }
 
     private void regenerateRandomPoints(QLCStep step) {
