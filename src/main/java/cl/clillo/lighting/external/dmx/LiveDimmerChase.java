@@ -3,6 +3,7 @@ package cl.clillo.lighting.external.dmx;
 import cl.clillo.lighting.config.DmxMapService;
 import cl.clillo.lighting.config.DmxMapService.DmxChannelEntry;
 import cl.clillo.lighting.config.DmxMapService.FixtureRange;
+import cl.clillo.lighting.external.virtualdj.OS2LBeatClock;
 import cl.clillo.lighting.fixture.qlc.QLCFixture.ChannelType;
 import cl.clillo.lighting.model.UniverseChannel;
 
@@ -17,6 +18,7 @@ import java.util.function.LongSupplier;
 public final class LiveDimmerChase {
 
     private static final long LEASE_NANOS = TimeUnit.SECONDS.toNanos(6);
+    private static final long FRAME_NANOS = TimeUnit.SECONDS.toNanos(1) / 30;
     private static final double NANOS_PER_MINUTE = TimeUnit.MINUTES.toNanos(1);
     private static final LiveDimmerChase INSTANCE = new LiveDimmerChase(System::nanoTime);
 
@@ -32,6 +34,10 @@ public final class LiveDimmerChase {
     }
 
     public synchronized Status start(List<Integer> fixtureIds, Integer bpm) {
+        return start(fixtureIds, bpm, null);
+    }
+
+    public synchronized Status start(List<Integer> fixtureIds, Integer bpm, OS2LBeatClock os2l) {
         validateBpm(bpm);
         if (fixtureIds == null || fixtureIds.size() < 2 || fixtureIds.size() > 512 ||
                 fixtureIds.stream().anyMatch(Objects::isNull) || new HashSet<>(fixtureIds).size() != fixtureIds.size()) {
@@ -42,7 +48,7 @@ public final class LiveDimmerChase {
 
         List<UniverseChannel> channels = resolveDimmers(fixtureIds);
         long now = clock.getAsLong();
-        run = new Run(UUID.randomUUID(), channels, bpm, now);
+        run = new Run(UUID.randomUUID(), channels, bpm, now, os2l);
         return new Status(run.id, bpm, 0);
     }
 
@@ -54,8 +60,8 @@ public final class LiveDimmerChase {
             throw new IllegalStateException("La sesión Art-Net terminó.");
         }
 
-        double beat = run.beatAt(now);
-        if (run.bpm != bpm) {
+        double beat = run.os2l == null ? run.beatAt(now) : run.os2lBeat;
+        if (run.os2l == null && run.bpm != bpm) {
             run.anchorBeat = beat;
             run.anchorTime = now;
             run.bpm = bpm;
@@ -77,10 +83,23 @@ public final class LiveDimmerChase {
         expire(now);
         if (run == null) return null;
 
-        double beat = run.beatAt(now);
+        if (run.os2l == null) return sampleFrame(run.channels, run.beatAt(now));
+
+        if (now - run.lastFrameTime >= FRAME_NANOS) {
+            run.lastFrameTime = now;
+            var musical = run.os2l.snapshot();
+            if (musical != null && (musical.active() || run.os2lFrame != null)) {
+                run.os2lBeat = musical.beat();
+                run.os2lFrame = sampleFrame(run.channels, run.os2lBeat);
+            }
+        }
+        return run.os2lFrame;
+    }
+
+    private static Frame sampleFrame(List<UniverseChannel> channels, double beat) {
         long step = (long) beat;
-        int last = run.channels.size() - 1;
-        return new Frame(run.channels, indexAt(step, last), indexAt(step + 1, last), beat - step);
+        int last = channels.size() - 1;
+        return new Frame(channels, indexAt(step, last), indexAt(step + 1, last), beat - step);
     }
 
     private void expire(long now) {
@@ -157,16 +176,22 @@ public final class LiveDimmerChase {
     private static final class Run {
         final UUID id;
         final List<UniverseChannel> channels;
+        final OS2LBeatClock os2l;
         int bpm;
         long anchorTime;
         double anchorBeat;
         long lastContact;
+        long lastFrameTime;
+        double os2lBeat;
+        Frame os2lFrame;
 
-        Run(UUID id, List<UniverseChannel> channels, int bpm, long time) {
+        Run(UUID id, List<UniverseChannel> channels, int bpm, long time, OS2LBeatClock os2l) {
             this.id = id;
             this.channels = channels;
+            this.os2l = os2l;
             this.bpm = bpm;
             anchorTime = lastContact = time;
+            lastFrameTime = time - FRAME_NANOS;
         }
 
         double beatAt(long time) {

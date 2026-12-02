@@ -8,6 +8,7 @@ import cl.clillo.lighting.config.NetworkConfigService;
 import cl.clillo.lighting.config.ExternalConfigService;
 import cl.clillo.lighting.external.dmx.ArtNet;
 import cl.clillo.lighting.external.dmx.LiveDimmerChase;
+import cl.clillo.lighting.external.virtualdj.OS2LServer;
 import cl.clillo.lighting.external.dmx.Dmx;
 import cl.clillo.lighting.model.Show;
 import cl.clillo.lighting.model.ShowCollection;
@@ -108,7 +109,7 @@ public class WebServer {
     /**
      * Servlet para la API REST
      */
-    private record ChaseCommand(List<Integer> fixtureIds, Integer bpm, UUID id) { }
+    private record ChaseCommand(List<Integer> fixtureIds, Integer bpm, UUID id, boolean os2l) { }
 
     private class ApiServlet extends HttpServlet {
 
@@ -131,6 +132,10 @@ public class WebServer {
             } else if (path != null && path.equals("/virtualdj/status")) {
                 // GET /api/virtualdj/status - Estado de comunicación con VirtualDJ (OS2L)
                 handleGetVirtualDJStatus(req, resp);
+            } else if ("/virtualdj/clock".equals(path)) {
+                resp.setHeader("Cache-Control", "no-store");
+                var snapshot = OS2LServer.getInstance().getBeatClock().snapshot();
+                sendJsonResponse(resp, snapshot == null ? Map.of("active", false) : snapshot);
             } else if (path != null && path.equals("/fixtures")) {
                 // GET /api/fixtures - Listar todos los fixtures
                 handleGetFixtures(req, resp);
@@ -229,7 +234,8 @@ public class WebServer {
                     LiveDimmerChase.Status state;
                     synchronized (liveChase) {
                         state = ArtNet.getInstance().isConnected()
-                                ? liveChase.start(command.fixtureIds(), command.bpm()) : null;
+                                ? liveChase.start(command.fixtureIds(), command.bpm(), command.os2l()
+                                        ? OS2LServer.getInstance().getBeatClock() : null) : null;
                     }
                     if (state == null) {
                         resp.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);

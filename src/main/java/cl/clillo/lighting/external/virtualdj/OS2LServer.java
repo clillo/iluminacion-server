@@ -39,6 +39,7 @@ public class OS2LServer {
     private final int port;
     private final boolean doPublish;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final OS2LBeatClock beatClock = new OS2LBeatClock(System::nanoTime);
     private final List<VDJBMPEvent> listeners = new CopyOnWriteArrayList<>();
     private final List<Socket> clients = new CopyOnWriteArrayList<>();
 
@@ -74,6 +75,10 @@ public class OS2LServer {
 
     public int getPort() {
         return port;
+    }
+
+    public OS2LBeatClock getBeatClock() {
+        return beatClock;
     }
 
     public boolean isListening() {
@@ -173,7 +178,7 @@ public class OS2LServer {
             int read;
             while ((read = in.read(buffer)) != -1) {
                 for (String message : splitter.feed(buffer, read))
-                    processMessage(message);
+                    processMessage(message, client);
                 if (splitter.takeOverflow())
                     log.warn("Discarded OS2L message longer than {} chars from {}", MAX_MESSAGE_LENGTH, remoteIp);
             }
@@ -181,13 +186,14 @@ public class OS2LServer {
             if (running)
                 log.info("OS2L connection from {} closed: {}", remoteIp, e.getMessage());
         } finally {
+            beatClock.disconnected(client);
             clients.remove(client);
             log.info("VirtualDJ disconnected from {}", remoteIp);
             notifyListeners(listener -> listener.remoteDisconnected(remoteIp));
         }
     }
 
-    private void processMessage(final String message) {
+    private void processMessage(final String message, final Socket source) {
         final JsonNode event;
         try {
             event = objectMapper.readTree(message);
@@ -197,14 +203,14 @@ public class OS2LServer {
         }
 
         switch (event.path("evt").asText()) {
-            case "beat" -> processBeatEvent(event);
-            case "cmd" -> processCommandEvent(event);
+            case "beat" -> processBeatEvent(event, source);
+            case "cmd" -> processCommandEvent(event, source);
             case "btn" -> processButtonEvent(event);
             default -> log.debug("Ignored OS2L message: {}", message);
         }
     }
 
-    private void processBeatEvent(final JsonNode event) {
+    private void processBeatEvent(final JsonNode event, final Socket source) {
         if (!event.hasNonNull("pos") || !event.hasNonNull("bpm")) {
             log.debug("Ignored OS2L beat without pos/bpm: {}", event);
             return;
@@ -214,6 +220,9 @@ public class OS2LServer {
         final double bpm = event.path("bpm").asDouble();
         final double strength = event.path("strength").asDouble();
 
+        if (event.path("pos").isIntegralNumber() && event.path("pos").canConvertToInt() && event.path("bpm").isNumber()) {
+            beatClock.accept(source, change, pos, bpm, event.path("strength").isNumber() ? strength : null);
+        }
         notifyListeners(listener -> fireBeat(listener, change, pos, bpm, strength));
     }
 
@@ -266,13 +275,18 @@ public class OS2LServer {
             vdjbmpEvent.beatX16();
     }
 
-    private void processCommandEvent(final JsonNode event) {
+    private void processCommandEvent(final JsonNode event, final Socket source) {
         if (!event.hasNonNull("id")) {
             log.debug("Ignored OS2L cmd without id: {}", event);
             return;
         }
         final int id = event.path("id").asInt();
         final int param = event.path("param").asInt();
+        final JsonNode value = event.path("param");
+        if (event.path("id").isIntegralNumber() && event.path("id").canConvertToInt()
+                && (value.isMissingNode() || (value.isNumber() && value.asDouble() > 0))) {
+            beatClock.command(source, id);
+        }
         notifyListeners(listener -> listener.command(id, param));
     }
 

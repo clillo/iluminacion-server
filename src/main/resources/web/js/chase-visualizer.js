@@ -1,7 +1,8 @@
 import {
-    sampleChase, sampleDownbeatAccent, sampleMirrorSweep, sampleFanOpening, samplePaletteChange
-} from './chase-pattern.js?v=5';
-import { ChaseStage } from './chase-stage.js?v=4';
+    sampleChase, sampleDownbeatAccent, sampleMirrorSweep, sampleFanOpening, samplePaletteChange,
+    blendShowFrames, createShow32Rig, sampleShow32, show32FixtureRole
+} from './chase-pattern.js?v=7';
+import { ChaseStage } from './chase-stage.js?v=5';
 
 const stage = new ChaseStage(document.getElementById('chaseStage'));
 const patternSelect = document.getElementById('chasePattern');
@@ -12,6 +13,7 @@ const outputSelect = document.getElementById('chaseOutput');
 const artNetOption = outputSelect.querySelector('[value="artnet"]');
 const outputLabel = document.getElementById('outputLabel');
 const liveHint = document.getElementById('liveHint');
+const clockSelect = document.getElementById('chaseClock');
 const bpmInput = document.getElementById('chaseBpm');
 const slowerButton = document.getElementById('slowerBpm');
 const fasterButton = document.getElementById('fasterBpm');
@@ -20,6 +22,7 @@ const status = document.getElementById('chaseStatus');
 const beatLabel = document.getElementById('chaseBeat');
 const directionLabel = document.getElementById('chaseDirection');
 const progress = document.getElementById('beatProgress');
+const showTimeline = document.getElementById('showTimeline');
 const fixtureList = document.getElementById('chaseFixtures');
 
 const minBpm = Number(bpmInput.min);
@@ -33,6 +36,8 @@ let colorModes;
 let paletteLoading = false;
 let preferredPaletteGroup;
 let fixtureColorModes = [];
+let showRig;
+let activeShowSection;
 let bpm = Number(bpmInput.value);
 let playbackBpm = bpm;
 let liveId = null;
@@ -44,6 +49,11 @@ let running = false;
 let frameId;
 let anchorTime = 0;
 let anchorBeat = 0;
+let musicSync;
+
+function usesOs2l() {
+    return clockSelect.value === 'os2l';
+}
 
 function beatAt(time) {
     return anchorBeat + Math.max(0, time - anchorTime) * playbackBpm / 60000;
@@ -58,8 +68,7 @@ function setBpm(value) {
     const changed = bpm !== value;
     bpm = value;
     if (!liveId) playbackBpm = value;
-    slowerButton.disabled = bpm <= minBpm;
-    fasterButton.disabled = bpm >= maxBpm;
+    updateBpmControls();
     if (liveId && changed) renewLiveChase();
 }
 
@@ -96,6 +105,10 @@ function isPaletteChange() {
     return patternSelect.value === 'palette';
 }
 
+function isShow32() {
+    return patternSelect.value === 'show32';
+}
+
 function usesMovingHeads() {
     return isMirrorSweep() || isFanOpening();
 }
@@ -116,6 +129,9 @@ function describeUi(sample) {
     } else if (isPaletteChange()) {
         direction = sample?.paletteName ?? 'Bloques de 16 beats';
         if (sample) beat = `Beat ${sample.beatInBlock}/16`;
+    } else if (isShow32()) {
+        direction = sample ? `Vuelta ${sample.loop}` : 'Ciclo de 32 beats';
+        if (sample) beat = `Beat ${sample.beatInShow}/32`;
     } else {
         direction = fixtures.length === 1 ? 'Un fixture' :
             sample && sample.to < sample.from ? 'Derecha a izquierda' : 'Izquierda a derecha';
@@ -125,6 +141,12 @@ function describeUi(sample) {
     if (beatLabel.textContent !== beat) beatLabel.textContent = beat;
     if (directionLabel.textContent !== direction) directionLabel.textContent = direction;
     progress.style.transform = `scaleX(${sample?.progress ?? sample?.phase ?? 0})`;
+    const section = sample?.section;
+    if (section !== activeShowSection) {
+        showTimeline.children[activeShowSection]?.removeAttribute('aria-current');
+        showTimeline.children[section]?.setAttribute('aria-current', 'step');
+        activeShowSection = section;
+    }
 
     meters.forEach(({ row, value, fill, pan, swatch }, index) => {
         const angle = sample?.panAngles?.[index];
@@ -152,7 +174,8 @@ function describeUi(sample) {
 
 function render(sample) {
     if (sample?.colors) {
-        if (sample.colors.some((color, index) => color !== colors[index] || sample.levels[index] !== levels[index])) {
+        if (sample.floorTargets ||
+            sample.colors.some((color, index) => color !== colors[index] || sample.levels[index] !== levels[index])) {
             colors = sample.colors;
             levels = sample.levels;
             stage.render(levels, sample);
@@ -174,13 +197,31 @@ function render(sample) {
     describeUi(sample);
 }
 
-function renderAt(beat) {
+function sampleMusicShow(beat, sync) {
+    const cue = sync.cue;
+    let sample = sampleShow32(beat, showRig, cue);
+    if (cue && sync.showFrame?.cue && cue.revision !== sync.showFrame.cue.revision) {
+        sync.showTransition = { frame: sync.showFrame.sample, start: beat };
+    } else if (!cue) {
+        sync.showTransition = undefined;
+    }
+    if (sync.showTransition) {
+        const mix = Math.max(0, (beat - sync.showTransition.start) / .25);
+        if (mix >= 1) sync.showTransition = undefined;
+        else sample = blendShowFrames(sync.showTransition.frame, sample, mix);
+    }
+    sync.showFrame = { cue, sample };
+    return sample;
+}
+
+function renderAt(beat, sync) {
     let sample;
     switch (patternSelect.value) {
         case 'accent': sample = sampleDownbeatAccent(beat); break;
         case 'mirror': sample = sampleMirrorSweep(beat, fixtures.length); break;
         case 'fan': sample = sampleFanOpening(beat, fixtures.length); break;
         case 'palette': sample = samplePaletteChange(beat, fixtureColorModes); break;
+        case 'show32': sample = sync ? sampleMusicShow(beat, sync) : sampleShow32(beat, showRig); break;
         default: sample = sampleChase(beat, fixtures.length);
     }
     render(sample);
@@ -188,13 +229,99 @@ function renderAt(beat) {
 }
 
 function drawFrame(time) {
+    if (musicSync) {
+        drawMusicFrame(musicSync, time);
+        frameId = requestAnimationFrame(drawFrame);
+        return;
+    }
     const complete = renderAt(beatAt(time));
     frameId = complete ? undefined : requestAnimationFrame(drawFrame);
 }
 
 function setStatus(message, error = false) {
-    status.textContent = message;
+    if (status.textContent !== message) status.textContent = message;
     status.classList.toggle('error', error);
+}
+
+function updateBpmControls() {
+    const external = usesOs2l();
+    bpmInput.disabled = external;
+    slowerButton.disabled = external || bpm <= minBpm;
+    fasterButton.disabled = external || bpm >= maxBpm;
+    const measured = musicSync?.anchor?.bpm;
+    const displayed = external ? (measured === undefined ? '' : String(Math.round(measured * 10) / 10)) : String(bpm);
+    if (bpmInput.value !== displayed) bpmInput.value = displayed;
+}
+
+async function pollOs2l(sync) {
+    const request = new AbortController();
+    sync.request = request;
+    const timeout = setTimeout(() => request.abort(), 1200);
+    let delay = 85;
+    try {
+        const sentAt = performance.now();
+        const response = await fetch('/api/virtualdj/clock', { cache: 'no-store', signal: request.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const snapshot = await response.json();
+        if (typeof snapshot?.active !== 'boolean' || (snapshot.active &&
+            ![snapshot.beat, snapshot.bpm, snapshot.expiresInMs].every(Number.isFinite))) {
+            throw new Error('Respuesta de reloj OS2L inválida.');
+        }
+        const receivedAt = performance.now();
+        if (musicSync !== sync) return;
+
+        const sampledAt = (sentAt + receivedAt) / 2;
+        if (snapshot.active) {
+            sync.anchor = { beat: snapshot.beat, bpm: snapshot.bpm, time: sampledAt,
+                until: sampledAt + snapshot.expiresInMs };
+            sync.cue = snapshot.cue;
+        } else if (sync.anchor) {
+            sync.anchor = { beat: snapshot.beat ?? sync.lastBeat ?? sync.anchor.beat, bpm: sync.anchor.bpm,
+                time: receivedAt, until: receivedAt };
+        }
+        sync.unavailable = false;
+        updateBpmControls();
+    } catch {
+        delay = 750;
+        if (musicSync === sync) sync.unavailable = true;
+    } finally {
+        clearTimeout(timeout);
+        if (musicSync === sync) sync.timer = setTimeout(() => pollOs2l(sync), delay);
+    }
+}
+
+function drawMusicFrame(sync, time) {
+    if (time - sync.lastDraw < 1000 / 30 - 1) return;
+    sync.lastDraw = time;
+    const anchor = sync.anchor;
+    const playing = anchor && time < anchor.until;
+    const cue = isShow32() ? sync.cue : undefined;
+    if (playing && cue) setStatus(cue.mode === 'break' ? 'Break · VirtualDJ' : 'Drop · VirtualDJ');
+    else if (playing) setStatus(liveId ? 'Art-Net sincronizado con VirtualDJ' : 'Sincronizado con VirtualDJ');
+    else if (anchor) setStatus('Señal OS2L perdida · en pausa');
+    else if (sync.unavailable) setStatus('Reloj OS2L no disponible', true);
+    else setStatus('Esperando beat de VirtualDJ…');
+    if (!anchor) return;
+
+    const elapsed = Math.max(0, Math.min(time, anchor.until) - anchor.time);
+    const beat = Math.min(Math.floor(anchor.beat) + .999999, anchor.beat + elapsed * anchor.bpm / 60000);
+    if (isFanOpening() && (sync.fanStart === undefined || Math.floor(beat) < Math.floor(sync.lastBeat))) {
+        sync.fanStart = beat;
+    }
+    sync.lastBeat = beat;
+    const effectBeat = isFanOpening() ? Math.min(4, Math.max(0, beat - sync.fanStart)) : beat;
+    if (effectBeat !== sync.lastRendered || cue?.revision !== sync.renderedCue) {
+        sync.lastRendered = effectBeat;
+        sync.renderedCue = cue?.revision;
+        renderAt(effectBeat, sync);
+    }
+}
+
+function stopOs2l() {
+    if (!musicSync) return;
+    clearTimeout(musicSync.timer);
+    musicSync.request.abort();
+    musicSync = undefined;
 }
 
 function supportsArtNet() {
@@ -208,9 +335,11 @@ function isLiveOutput() {
 function updateControls() {
     const locked = pending || Boolean(liveId);
     patternSelect.disabled = locked;
-    groupSelect.disabled = !fixtures.length || locked;
+    clockSelect.disabled = locked;
+    groupSelect.disabled = !fixtures.length || locked || isShow32();
     outputSelect.disabled = locked || !supportsArtNet();
     autoButton.disabled = pending || !fixtures.length || (isLiveOutput() && fixtures.length < 2);
+    updateBpmControls();
 }
 
 function setRunning(next, state = null) {
@@ -219,15 +348,19 @@ function setRunning(next, state = null) {
     autoButton.setAttribute('aria-pressed', String(running));
 
     if (running) {
-        if (state) syncPlayback(state);
+        if (usesOs2l()) {
+            musicSync = { lastDraw: -Infinity };
+            pollOs2l(musicSync);
+        } else if (state) syncPlayback(state);
         else {
             anchorTime = performance.now();
             anchorBeat = 0;
             playbackBpm = bpm;
         }
-        setStatus(state ? 'Salida Art-Net activa' : 'En marcha');
+        if (!musicSync) setStatus(state ? 'Salida Art-Net activa' : 'En marcha');
         drawFrame(performance.now());
     } else {
+        stopOs2l();
         cancelAnimationFrame(frameId);
         render(null);
         setStatus('Detenido');
@@ -269,7 +402,7 @@ async function renewLiveChase() {
     const requestedBpm = bpm;
     try {
         const state = await postChase('heartbeat', { id, bpm: requestedBpm });
-        if (liveId === id) syncPlayback(state);
+        if (liveId === id && !musicSync) syncPlayback(state);
     } catch (error) {
         if (liveId === id) {
             clearLiveState();
@@ -301,7 +434,9 @@ async function toggleLiveChase() {
         } else {
             setStatus('Iniciando salida Art-Net…');
             const generation = pageGeneration;
-            const state = await postChase('start', { bpm, fixtureIds: fixtures.map(fixture => fixture.id) });
+            const payload = { bpm, fixtureIds: fixtures.map(fixture => fixture.id) };
+            if (usesOs2l()) payload.os2l = true;
+            const state = await postChase('start', payload);
             if (generation !== pageGeneration) {
                 postChase('stop', { id: state.id }, true).catch(() => {});
                 return;
@@ -309,7 +444,7 @@ async function toggleLiveChase() {
             liveId = state.id;
             setRunning(true, state);
             heartbeatTimer = setInterval(renewLiveChase, 1000);
-            if (state.bpm !== bpm) renewLiveChase();
+            if (!usesOs2l() && state.bpm !== bpm) renewLiveChase();
         }
     } catch (error) {
         setStatus(error.name === 'AbortError' ? 'El servidor no respondió a tiempo.' : error.message, true);
@@ -336,6 +471,12 @@ outputSelect.addEventListener('change', () => {
     updateControls();
 });
 
+clockSelect.addEventListener('change', () => {
+    setRunning(false);
+    showReadyStatus();
+    updateControls();
+});
+
 function updatePattern() {
     if (isDownbeatAccent()) {
         title.textContent = 'Acento de compás';
@@ -349,6 +490,9 @@ function updatePattern() {
     } else if (isPaletteChange()) {
         title.textContent = 'Cambio de paleta';
         patternHint.textContent = 'Cada 16 beats cambia la paleta. Los RGB funden en un beat y las ruedas cambian con el dimmer a cero.';
+    } else if (isShow32()) {
+        title.textContent = 'Show de 32 beats';
+        patternHint.textContent = 'Los washes combinan acentos, chase y color. Los cabezales pasan del espejo al abanico y vuelven al centro.';
     } else {
         title.textContent = 'Chase de ida y vuelta';
         patternHint.textContent = 'Un fixture por beat, con fundido entre posiciones.';
@@ -356,6 +500,7 @@ function updatePattern() {
 
     if (!supportsArtNet()) outputSelect.value = 'preview';
     artNetOption.disabled = !supportsArtNet();
+    showTimeline.hidden = !isShow32();
     showOutput();
     if (fixtureGroups.length) {
         const preferred = groupSelect.value;
@@ -363,7 +508,7 @@ function updatePattern() {
             if (preferred !== '') preferredPaletteGroup = preferred;
             loadPaletteModes();
         }
-        updateFixtureOptions(preferred, isFanOpening() || isPaletteChange());
+        updateFixtureOptions(preferred, isFanOpening() || isPaletteChange() || isShow32());
     } else {
         render(null);
         updateControls();
@@ -378,12 +523,14 @@ window.addEventListener('pagehide', () => {
         const id = liveId;
         clearLiveState();
         postChase('stop', { id }, true).catch(() => {});
+    } else if (musicSync) {
+        setRunning(false);
     }
 });
 
 function renderMeters() {
     const fragment = document.createDocumentFragment();
-    meters = fixtures.map(fixture => {
+    meters = fixtures.map((fixture, index) => {
         const row = document.createElement('li');
         row.className = 'fixture-level';
 
@@ -408,13 +555,20 @@ function renderMeters() {
         pan.hidden = true;
         row.append(metadata, bar, pan);
         let swatch;
-        if (isPaletteChange()) {
+        if (isPaletteChange() || isShow32()) {
             const colorHint = document.createElement('span');
             colorHint.className = 'fixture-color';
             swatch = document.createElement('span');
             swatch.className = 'fixture-swatch';
             swatch.setAttribute('aria-hidden', 'true');
-            colorHint.append(swatch, colorModes.get(fixture.id) === 'wheel' ? 'Rueda de color' : 'RGB');
+            let role;
+            if (isShow32()) {
+                const assignment = showRig.fixtures[index];
+                role = assignment.role === 'wash' ? `Wash · grupo ${assignment.group + 1}` : 'Cabezal';
+            } else {
+                role = colorModes.get(fixture.id) === 'wheel' ? 'Rueda de color' : 'RGB';
+            }
+            colorHint.append(swatch, role);
             row.append(colorHint);
         }
         fragment.append(row);
@@ -429,7 +583,8 @@ function showReadyStatus() {
             if (paletteLoading) setStatus('Leyendo el patch DMX…');
             else if (!colorModes) setStatus('No se pudo leer el patch DMX.', true);
             else setStatus('No hay fixtures activos con RGB o rueda y dimmer.');
-        } else if (usesMovingHeads() && fixtureGroups.length) setStatus('Se necesitan al menos dos cabezales activos.');
+        } else if (isShow32()) setStatus('No hay washes ni cabezales activos para el show.');
+        else if (usesMovingHeads() && fixtureGroups.length) setStatus('Se necesitan al menos dos cabezales activos.');
         return;
     }
     setStatus(isLiveOutput() && fixtures.length < 2 ? 'Selecciona al menos dos fixtures.' : 'Preparado');
@@ -437,14 +592,17 @@ function showReadyStatus() {
 
 function fixturesForPattern(group) {
     if (!group) return [];
+    if (isShow32()) return group.fixtures.filter(show32FixtureRole);
     if (isPaletteChange()) return group.fixtures.filter(fixture => colorModes?.has(fixture.id));
     return usesMovingHeads() ? group.fixtures.filter(fixture => fixture.type === 'robotic') : group.fixtures;
 }
 
 function updateFixtureOptions(preferred, restartBeat = false) {
     const minCount = usesMovingHeads() ? 2 : 1;
-    const allName = isPaletteChange() ? 'Todos con color' : usesMovingHeads() ? 'Todos los cabezales' : null;
-    const choices = fixtureGroups.map((group, index) => ({
+    const groups = isShow32() ? fixtureGroups.slice(0, 1) : fixtureGroups;
+    const allName = isShow32() ? 'Montaje del show' :
+        isPaletteChange() ? 'Todos con color' : usesMovingHeads() ? 'Todos los cabezales' : null;
+    const choices = groups.map((group, index) => ({
         value: String(index),
         name: index === 0 && allName ? allName : group.name,
         count: fixturesForPattern(group).length
@@ -466,13 +624,22 @@ function selectGroup(restartBeat) {
     levels = new Array(fixtures.length).fill(0);
     colors = [];
     fixtureColorModes = isPaletteChange() ? fixtures.map(fixture => colorModes.get(fixture.id)) : [];
+    const showRoles = isShow32() ? fixtures.map(show32FixtureRole) : [];
+    showRig = isShow32() ? createShow32Rig(showRoles) : undefined;
     renderMeters();
-    stage.setFixtures(fixtures.length, usesMovingHeads() ? .86 : 1);
+    stage.setFixtures(fixtures.length, usesMovingHeads() || isShow32() ? .86 : 1, showRoles);
     if (running && fixtures.length) {
         const now = performance.now();
         if (restartBeat) {
             anchorTime = now;
             anchorBeat = 0;
+        }
+        if (musicSync) {
+            musicSync.lastDraw = -Infinity;
+            musicSync.lastRendered = undefined;
+            musicSync.fanStart = undefined;
+            musicSync.showFrame = undefined;
+            musicSync.showTransition = undefined;
         }
         cancelAnimationFrame(frameId);
         drawFrame(now);

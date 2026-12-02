@@ -169,14 +169,15 @@ function projectBeamAim(project, targetX, targetZ, spotRadius) {
     return { spot, outline, radius, spread: [left, right] };
 }
 
-function createLamps(project, count) {
+function createLamps(project, count, fixtureRoles) {
     const spacing = 15 / Math.max(1, count - 1);
     const halfWidth = Math.min(.39, spacing * .33);
-    const spotRadius = Math.min(.81, spacing * .46);
+    const beamRadius = Math.min(.81, spacing * .46);
     return Array.from({ length: count }, (_, index) => {
         const x = count === 1 ? 0 : -7.5 + index * spacing;
         const emitter = project([x, 3.73, EMITTER_Z]);
         const lensEdge = project([x + halfWidth * .45, 3.73, EMITTER_Z]);
+        const spotRadius = fixtureRoles[index] === 'wash' ? 2.3 * beamRadius : beamRadius;
         return {
             x, halfWidth, emitter, spotRadius,
             aim: projectBeamAim(project, x, EMITTER_Z + FLOOR_THROW, spotRadius),
@@ -192,6 +193,7 @@ export class ChaseStage {
         this.context = canvas.getContext('2d');
         this.backdrop = document.createElement('canvas');
         this.fixtureCount = 0;
+        this.fixtureRoles = [];
         this.zoom = 1;
         this.lamps = [];
         this.levels = [];
@@ -202,8 +204,9 @@ export class ChaseStage {
         new ResizeObserver(() => this.resize()).observe(canvas);
     }
 
-    setFixtures(count, zoom = 1) {
+    setFixtures(count, zoom = 1, fixtureRoles = []) {
         this.fixtureCount = count;
+        this.fixtureRoles = fixtureRoles;
         this.zoom = zoom;
         this.levels = [];
         this.pose = {};
@@ -223,7 +226,7 @@ export class ChaseStage {
         this.backdrop.width = this.canvas.width = Math.round(width * density);
         this.backdrop.height = this.canvas.height = Math.round(height * density);
         this.project = perspective(width, height, this.zoom);
-        this.lamps = createLamps(this.project, this.fixtureCount);
+        this.lamps = createLamps(this.project, this.fixtureCount, this.fixtureRoles);
         const background = this.backdrop.getContext('2d');
         background.scale(density, density);
         drawStage(background, width, height, this.project, this.lamps);

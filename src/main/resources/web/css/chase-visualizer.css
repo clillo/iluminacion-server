@@ -13,6 +13,7 @@
 .field select { min-width: 136px; }
 #chaseGroup { width: clamp(176px, 19vw, 240px); }
 #chasePattern { width: 204px; }
+#chaseClock { width: 151px; }
 .live-hint { flex-basis: 100%; }
 .bpm-controls { display: flex; gap: 5px; }
 .bpm-controls button { min-width: 44px; font-size: 1.125rem; }
@@ -51,6 +52,24 @@
     transform: scaleX(0);
     transform-origin: left;
 }
+.show-timeline:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.show-timeline li {
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: .8125rem;
+}
+.show-timeline li span { display: block; margin-bottom: 3px; font-family: var(--mono); }
+.show-timeline [aria-current="step"] { border-color: var(--accent); color: var(--accent); }
 .fixture-levels {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
@@ -82,11 +101,14 @@
         width: 100%;
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .field select, #chasePattern, #chaseGroup { min-width: 0; width: 100%; }
+    .field select, #chasePattern, #chaseGroup, #chaseClock { min-width: 0; width: 100%; }
     #chaseBpm { flex: 1; min-width: 0; max-width: 76px; padding-inline: 2px; }
     .transport { width: 100%; }
     #chaseBeat { text-align: left; }
 }
 @media (orientation: landscape) and (max-height: 580px) {
     #chaseStage { height: clamp(195px, 45vh, 260px); }
+}
+@media (max-width: 550px) {
+    .show-timeline:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
