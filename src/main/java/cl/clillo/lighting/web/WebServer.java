@@ -136,6 +136,17 @@ public class WebServer {
                 resp.setHeader("Cache-Control", "no-store");
                 var snapshot = OS2LServer.getInstance().getBeatClock().snapshot();
                 sendJsonResponse(resp, snapshot == null ? Map.of("active", false) : snapshot);
+            } else if ("/visualizer/effects".equals(path)) {
+                resp.setHeader("Cache-Control", "no-store");
+                sendJsonResponse(resp, Map.of("effects", VisualizerEffects.catalog()));
+            } else if (path.startsWith("/visualizer/effects/")) {
+                handleGetVisualizerEffect(resp, path.substring("/visualizer/effects/".length()));
+            } else if ("/visualizer/live".equals(path)) {
+                resp.setHeader("Cache-Control", "no-store");
+                sendJsonResponse(resp, ArtNet.getInstance().outputSnapshot());
+            } else if ("/visualizer/live/patch".equals(path)) {
+                resp.setHeader("Cache-Control", "no-store");
+                sendJsonResponse(resp, VisualizerLivePatch.build());
             } else if (path != null && path.equals("/fixtures")) {
                 // GET /api/fixtures - Listar todos los fixtures
                 handleGetFixtures(req, resp);
@@ -261,6 +272,25 @@ public class WebServer {
                 resp.setStatus(HttpServletResponse.SC_CONFLICT);
                 sendJsonResponse(resp, Map.of("error", e.getMessage()));
             }
+        }
+
+        private void handleGetVisualizerEffect(HttpServletResponse resp, String id) throws IOException {
+            final int effectId;
+            try {
+                effectId = Integer.parseInt(id);
+            } catch (NumberFormatException e) {
+                resp.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                sendJsonResponse(resp, Map.of("error", "ID de efecto inválido."));
+                return;
+            }
+            resp.setHeader("Cache-Control", "no-store");
+            var preview = VisualizerEffects.find(effectId);
+            if (preview == null) {
+                resp.setStatus(HttpServletResponse.SC_NOT_FOUND);
+                sendJsonResponse(resp, Map.of("error", "Efecto sin trayectoria para los fixtures activos."));
+                return;
+            }
+            sendJsonResponse(resp, preview);
         }
 
         private void handleGetShows(HttpServletRequest req, HttpServletResponse resp) throws IOException {

@@ -2,10 +2,14 @@ import {
     sampleChase, sampleDownbeatAccent, sampleMirrorSweep, sampleFanOpening, samplePaletteChange,
     blendShowFrames, createShow32Rig, sampleShow32, show32FixtureRole
 } from './chase-pattern.js?v=7';
-import { ChaseStage } from './chase-stage.js?v=5';
+import { ChaseStage } from './chase-stage.js?v=6';
+import { sampleStoredMovement } from './chase-movement.js?v=1';
+import { buildLiveProfiles, decodeLiveFrame, sampleLiveShow } from './chase-live-view.js?v=1';
 
 const stage = new ChaseStage(document.getElementById('chaseStage'));
 const patternSelect = document.getElementById('chasePattern');
+const savedEffectField = document.getElementById('savedEffectField');
+const savedEffectSelect = document.getElementById('savedEffect');
 const title = document.getElementById('chaseTitle');
 const patternHint = document.getElementById('patternHint');
 const groupSelect = document.getElementById('chaseGroup');
@@ -28,6 +32,12 @@ const fixtureList = document.getElementById('chaseFixtures');
 const minBpm = Number(bpmInput.min);
 const maxBpm = Number(bpmInput.max);
 const fixtureGroups = [];
+const savedKinds = new Map([
+    ['circle', 'Círculos'],
+    ['line', 'Líneas de ida y vuelta'],
+    ['bounce', 'Rebotes'],
+    ['curve', 'Curvas']
+]);
 let fixtures = [];
 let meters = [];
 let levels = [];
@@ -38,6 +48,11 @@ let preferredPaletteGroup;
 let fixtureColorModes = [];
 let showRig;
 let activeShowSection;
+let savedCatalog;
+let savedEffect;
+let savedTracks = [];
+let savedRequest;
+let savedStatus;
 let bpm = Number(bpmInput.value);
 let playbackBpm = bpm;
 let liveId = null;
@@ -50,6 +65,7 @@ let frameId;
 let anchorTime = 0;
 let anchorBeat = 0;
 let musicSync;
+let followSync;
 
 function usesOs2l() {
     return clockSelect.value === 'os2l';
@@ -109,6 +125,14 @@ function isShow32() {
     return patternSelect.value === 'show32';
 }
 
+function usesSavedEffect() {
+    return patternSelect.value === 'saved';
+}
+
+function followsLiveShow() {
+    return patternSelect.value === 'follow';
+}
+
 function usesMovingHeads() {
     return isMirrorSweep() || isFanOpening();
 }
@@ -117,7 +141,10 @@ function describeUi(sample) {
     const mirrored = isMirrorSweep();
     let beat = 'Beat —';
     let direction;
-    if (isDownbeatAccent()) {
+    if (followsLiveShow()) {
+        beat = '';
+        direction = '';
+    } else if (isDownbeatAccent()) {
         direction = sample ? `Compás ${sample.bar}` : '4/4';
         if (sample) beat = `Beat ${sample.beatInBar}/4`;
     } else if (mirrored) {
@@ -132,6 +159,10 @@ function describeUi(sample) {
     } else if (isShow32()) {
         direction = sample ? `Vuelta ${sample.loop}` : 'Ciclo de 32 beats';
         if (sample) beat = `Beat ${sample.beatInShow}/32`;
+    } else if (usesSavedEffect()) {
+        const duration = savedEffect?.cycleBeats;
+        direction = duration ? (sample ? `Vuelta ${sample.loop}` : `Ciclo de ${duration} beats`) : '';
+        if (sample) beat = `Beat ${sample.beatInCycle}/${duration}`;
     } else {
         direction = fixtures.length === 1 ? 'Un fixture' :
             sample && sample.to < sample.from ? 'Derecha a izquierda' : 'Izquierda a derecha';
@@ -148,25 +179,34 @@ function describeUi(sample) {
         activeShowSection = section;
     }
 
-    meters.forEach(({ row, value, fill, pan, swatch }, index) => {
+    meters.forEach(({ row, value, fill, pan, swatch, description }, index) => {
         const angle = sample?.panAngles?.[index];
-        pan.hidden = !mirrored;
-        if (!pan.hidden) {
+        const dmx = sample?.dmxPositions?.[index];
+        pan.hidden = !(mirrored || dmx);
+        if (dmx) {
+            const label = `Pan ${Math.round(dmx.pan)} · Tilt ${Math.round(dmx.tilt)}`;
+            if (pan.textContent !== label) pan.textContent = label;
+        } else if (mirrored) {
             const degrees = Math.round(angle ?? 0);
             const sign = degrees < 0 ? '−' : degrees > 0 ? '+' : '';
             const label = angle === undefined ? 'Pan —' : `Pan ${sign}${Math.abs(degrees)}°`;
             if (pan.textContent !== label) pan.textContent = label;
         }
-        const level = levels[index];
+        const level = followsLiveShow() ? sample?.intensities?.[index] : levels[index];
         if (swatch) {
             const color = sample?.colors?.[index];
             const background = color ? `rgb(${color.join(', ')})` : '';
             if (swatch.style.backgroundColor !== background) swatch.style.backgroundColor = background;
         }
-        const percent = Math.round(level * 100);
-        const percentLabel = `${percent}%`;
+        if (description) {
+            const label = sample?.fixtureDescriptions?.[index] ?? '';
+            if (description.textContent !== label) description.textContent = label;
+            description.parentElement.hidden = !label;
+        }
+        const percent = Number.isFinite(level) ? Math.round(level * 100) : 0;
+        const percentLabel = Number.isFinite(level) ? `${percent}%` : '—';
+        row.classList.toggle('is-lit', followsLiveShow() ? levels[index] > 0 : percent > 0);
         if (value.textContent === percentLabel) return;
-        row.classList.toggle('is-lit', percent > 0);
         value.textContent = percentLabel;
         fill.style.transform = `scaleX(${percent / 100})`;
     });
@@ -174,14 +214,15 @@ function describeUi(sample) {
 
 function render(sample) {
     if (sample?.colors) {
-        if (sample.floorTargets ||
+        if (sample.floorTargets || sample.dmxPositions ||
             sample.colors.some((color, index) => color !== colors[index] || sample.levels[index] !== levels[index])) {
             colors = sample.colors;
             levels = sample.levels;
             stage.render(levels, sample);
         }
     } else if (sample?.level !== undefined) {
-        if (sample.panAngles || sample.floorTargets || levels.some(level => level !== sample.level)) {
+        if (sample.panAngles || sample.floorTargets || sample.dmxPositions ||
+            levels.some(level => level !== sample.level)) {
             levels.fill(sample.level);
             stage.render(levels, sample);
         }
@@ -222,6 +263,7 @@ function renderAt(beat, sync) {
         case 'fan': sample = sampleFanOpening(beat, fixtures.length); break;
         case 'palette': sample = samplePaletteChange(beat, fixtureColorModes); break;
         case 'show32': sample = sync ? sampleMusicShow(beat, sync) : sampleShow32(beat, showRig); break;
+        case 'saved': sample = sampleStoredMovement(beat, savedEffect, savedTracks); break;
         default: sample = sampleChase(beat, fixtures.length);
     }
     render(sample);
@@ -324,6 +366,54 @@ function stopOs2l() {
     musicSync = undefined;
 }
 
+async function getLiveShowData(path, signal) {
+    const response = await fetch(`/api/visualizer/live${path}`, { signal, cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+}
+
+function renderFollowFrame(sync) {
+    if (sync.universes) render(sampleLiveShow(fixtures, sync.profiles, sync.universes));
+    else render(null);
+}
+
+async function pollLiveShow(sync) {
+    const request = new AbortController();
+    sync.request = request;
+    const startedAt = performance.now();
+    const timeout = setTimeout(() => request.abort(), sync.profiles ? 1500 : 5000);
+    let delay = 1000 / 30;
+    try {
+        if (!sync.profiles) sync.profiles = buildLiveProfiles(await getLiveShowData('/patch', request.signal));
+        if (followSync !== sync) return;
+        const frame = await getLiveShowData('', request.signal);
+        if (followSync !== sync) return;
+
+        if (frame.universes.length !== sync.raw?.length ||
+            frame.universes.some((universe, index) => universe !== sync.raw[index])) {
+            sync.universes = decodeLiveFrame(frame.universes);
+            sync.raw = frame.universes;
+            renderFollowFrame(sync);
+        }
+        setStatus(frame.artNetConnected ? 'Siguiendo show · Art-Net conectado' : 'Siguiendo show · Sin nodo Art-Net');
+        delay = Math.max(0, delay - (performance.now() - startedAt));
+    } catch {
+        if (followSync !== sync) return;
+        setStatus(sync.universes ? 'Conexión perdida · Último estado DMX' : 'No se pudo leer el show en vivo.', true);
+        delay = 750;
+    } finally {
+        clearTimeout(timeout);
+        if (followSync === sync) sync.timer = setTimeout(() => pollLiveShow(sync), delay);
+    }
+}
+
+function stopFollowing() {
+    if (!followSync) return;
+    clearTimeout(followSync.timer);
+    followSync.request.abort();
+    followSync = undefined;
+}
+
 function supportsArtNet() {
     return patternSelect.value === 'chase';
 }
@@ -335,10 +425,12 @@ function isLiveOutput() {
 function updateControls() {
     const locked = pending || Boolean(liveId);
     patternSelect.disabled = locked;
+    savedEffectSelect.disabled = locked || !savedCatalog?.length;
     clockSelect.disabled = locked;
-    groupSelect.disabled = !fixtures.length || locked || isShow32();
+    groupSelect.disabled = !fixtures.length || locked || isShow32() || usesSavedEffect();
     outputSelect.disabled = locked || !supportsArtNet();
     autoButton.disabled = pending || !fixtures.length || (isLiveOutput() && fixtures.length < 2);
+    autoButton.textContent = followsLiveShow() ? (running ? 'Dejar de seguir' : 'Seguir') : 'Auto';
     updateBpmControls();
 }
 
@@ -347,7 +439,11 @@ function setRunning(next, state = null) {
     running = next;
     autoButton.setAttribute('aria-pressed', String(running));
 
-    if (running) {
+    if (running && followsLiveShow()) {
+        followSync = {};
+        setStatus('Leyendo el show en vivo…');
+        pollLiveShow(followSync);
+    } else if (running) {
         if (usesOs2l()) {
             musicSync = { lastDraw: -Infinity };
             pollOs2l(musicSync);
@@ -361,6 +457,7 @@ function setRunning(next, state = null) {
         drawFrame(performance.now());
     } else {
         stopOs2l();
+        stopFollowing();
         cancelAnimationFrame(frameId);
         render(null);
         setStatus('Detenido');
@@ -460,7 +557,8 @@ autoButton.addEventListener('click', () => {
 });
 
 function showOutput() {
-    outputLabel.textContent = isLiveOutput() ? 'Salida Art-Net' : 'Simulación local';
+    outputLabel.textContent = followsLiveShow() ? 'Monitor DMX · Solo lectura' :
+        isLiveOutput() ? 'Salida Art-Net' : 'Simulación local';
     liveHint.hidden = !isLiveOutput();
 }
 
@@ -478,7 +576,10 @@ clockSelect.addEventListener('change', () => {
 });
 
 function updatePattern() {
-    if (isDownbeatAccent()) {
+    if (followsLiveShow()) {
+        title.textContent = 'Seguir show en vivo';
+        patternHint.textContent = 'Muestra el pan, tilt, dimmer y color que prepara el servidor en este momento.';
+    } else if (isDownbeatAccent()) {
         title.textContent = 'Acento de compás';
         patternHint.textContent = 'Los fixtures suben juntos en el primer beat y vuelven al nivel base en medio beat.';
     } else if (isMirrorSweep()) {
@@ -493,6 +594,11 @@ function updatePattern() {
     } else if (isShow32()) {
         title.textContent = 'Show de 32 beats';
         patternHint.textContent = 'Los washes combinan acentos, chase y color. Los cabezales pasan del espejo al abanico y vuelven al centro.';
+    } else if (usesSavedEffect()) {
+        title.textContent = savedEffect?.effect.name ?? 'Efectos guardados';
+        patternHint.textContent = savedEffect ?
+            `${savedKinds.get(savedEffect.effect.kind)} · ${savedEffect.effect.models.join(', ')} · ${savedEffect.tracks.length} fixtures` :
+            'Elige una trayectoria de tu biblioteca de efectos.';
     } else {
         title.textContent = 'Chase de ida y vuelta';
         patternHint.textContent = 'Un fixture por beat, con fundido entre posiciones.';
@@ -501,9 +607,15 @@ function updatePattern() {
     if (!supportsArtNet()) outputSelect.value = 'preview';
     artNetOption.disabled = !supportsArtNet();
     showTimeline.hidden = !isShow32();
+    savedEffectField.hidden = !usesSavedEffect();
+    groupSelect.closest('.field').hidden = usesSavedEffect();
+    outputSelect.closest('.field').hidden = usesSavedEffect() || followsLiveShow();
+    clockSelect.closest('.field').hidden = followsLiveShow();
+    bpmInput.closest('.field').hidden = followsLiveShow();
+    progress.parentElement.hidden = followsLiveShow();
     showOutput();
     if (fixtureGroups.length) {
-        const preferred = groupSelect.value;
+        const preferred = followsLiveShow() ? '0' : groupSelect.value;
         if (isPaletteChange() && !colorModes) {
             if (preferred !== '') preferredPaletteGroup = preferred;
             loadPaletteModes();
@@ -515,7 +627,68 @@ function updatePattern() {
     }
 }
 
-patternSelect.addEventListener('change', updatePattern);
+patternSelect.addEventListener('change', () => {
+    if (followSync || followsLiveShow()) setRunning(false);
+    if (usesSavedEffect()) loadSavedEffect();
+    else {
+        savedRequest?.abort();
+        updatePattern();
+    }
+});
+
+savedEffectSelect.addEventListener('change', loadSavedEffect);
+
+function fillSavedEffects(entries) {
+    const groups = [];
+    for (const [kind, label] of savedKinds) {
+        const options = entries.filter(effect => effect.kind === kind)
+            .map(effect => new Option(`${effect.name} · ${effect.models.join(', ')}`, effect.id));
+        if (!options.length) continue;
+        const group = document.createElement('optgroup');
+        group.label = label;
+        group.append(...options);
+        groups.push(group);
+    }
+    savedEffectSelect.replaceChildren(...(groups.length ? groups : [new Option('Sin efectos disponibles', '')]));
+}
+
+async function getSavedEffectData(path, signal) {
+    const response = await fetch(`/api/visualizer/effects${path}`, { signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+}
+
+async function loadSavedEffect() {
+    savedRequest?.abort();
+    const request = new AbortController();
+    savedRequest = request;
+    if (running) setRunning(false);
+    savedEffect = undefined;
+    savedStatus = 'loading';
+    updatePattern();
+    try {
+        if (!savedCatalog) {
+            const { effects } = await getSavedEffectData('', request.signal);
+            if (request.signal.aborted) return;
+            savedCatalog = effects;
+            fillSavedEffects(effects);
+        }
+        if (savedEffectSelect.value) {
+            const data = await getSavedEffectData(`/${savedEffectSelect.value}`, request.signal);
+            if (request.signal.aborted) return;
+            savedEffect = { ...data, byFixture: new Map(data.tracks.map(track => [track.fixtureId, track.positions])) };
+        }
+        savedStatus = 'ready';
+    } catch (error) {
+        if (request.signal.aborted) return;
+        if (!savedCatalog) savedEffectSelect.replaceChildren(new Option('Biblioteca no disponible', ''));
+        savedStatus = 'error';
+        console.error('Error cargando efectos del visualizador:', error);
+    } finally {
+        if (savedRequest === request) savedRequest = undefined;
+    }
+    if (usesSavedEffect()) updatePattern();
+}
 
 window.addEventListener('pagehide', () => {
     pageGeneration++;
@@ -523,7 +696,7 @@ window.addEventListener('pagehide', () => {
         const id = liveId;
         clearLiveState();
         postChase('stop', { id }, true).catch(() => {});
-    } else if (musicSync) {
+    } else if (musicSync || followSync) {
         setRunning(false);
     }
 });
@@ -555,6 +728,7 @@ function renderMeters() {
         pan.hidden = true;
         row.append(metadata, bar, pan);
         let swatch;
+        let description;
         if (isPaletteChange() || isShow32()) {
             const colorHint = document.createElement('span');
             colorHint.className = 'fixture-color';
@@ -570,16 +744,30 @@ function renderMeters() {
             }
             colorHint.append(swatch, role);
             row.append(colorHint);
+        } else if (followsLiveShow()) {
+            const colorHint = document.createElement('span');
+            colorHint.className = 'fixture-color';
+            colorHint.hidden = true;
+            swatch = document.createElement('span');
+            swatch.className = 'fixture-swatch';
+            swatch.setAttribute('aria-hidden', 'true');
+            description = document.createElement('span');
+            colorHint.append(swatch, description);
+            row.append(colorHint);
         }
         fragment.append(row);
-        return { row, value, fill, pan, swatch };
+        return { row, value, fill, pan, swatch, description };
     });
     fixtureList.replaceChildren(fragment);
 }
 
 function showReadyStatus() {
     if (!fixtures.length) {
-        if (isPaletteChange()) {
+        if (usesSavedEffect()) {
+            if (savedStatus === 'loading') setStatus('Cargando efecto guardado…');
+            else if (savedStatus === 'error') setStatus('No se pudieron cargar los efectos guardados.', true);
+            else setStatus('No hay trayectorias para los fixtures activos.');
+        } else if (isPaletteChange()) {
             if (paletteLoading) setStatus('Leyendo el patch DMX…');
             else if (!colorModes) setStatus('No se pudo leer el patch DMX.', true);
             else setStatus('No hay fixtures activos con RGB o rueda y dimmer.');
@@ -592,6 +780,7 @@ function showReadyStatus() {
 
 function fixturesForPattern(group) {
     if (!group) return [];
+    if (usesSavedEffect()) return group.fixtures.filter(fixture => savedEffect?.byFixture.has(fixture.id));
     if (isShow32()) return group.fixtures.filter(show32FixtureRole);
     if (isPaletteChange()) return group.fixtures.filter(fixture => colorModes?.has(fixture.id));
     return usesMovingHeads() ? group.fixtures.filter(fixture => fixture.type === 'robotic') : group.fixtures;
@@ -599,8 +788,8 @@ function fixturesForPattern(group) {
 
 function updateFixtureOptions(preferred, restartBeat = false) {
     const minCount = usesMovingHeads() ? 2 : 1;
-    const groups = isShow32() ? fixtureGroups.slice(0, 1) : fixtureGroups;
-    const allName = isShow32() ? 'Montaje del show' :
+    const groups = isShow32() || usesSavedEffect() ? fixtureGroups.slice(0, 1) : fixtureGroups;
+    const allName = usesSavedEffect() ? 'Fixtures del efecto' : isShow32() ? 'Montaje del show' :
         isPaletteChange() ? 'Todos con color' : usesMovingHeads() ? 'Todos los cabezales' : null;
     const choices = groups.map((group, index) => ({
         value: String(index),
@@ -621,14 +810,18 @@ function updateFixtureOptions(preferred, restartBeat = false) {
 function selectGroup(restartBeat) {
     const group = groupSelect.value === '' ? null : fixtureGroups[Number(groupSelect.value)];
     fixtures = fixturesForPattern(group);
+    savedTracks = usesSavedEffect() ? fixtures.map(fixture => savedEffect.byFixture.get(fixture.id)) : [];
     levels = new Array(fixtures.length).fill(0);
     colors = [];
     fixtureColorModes = isPaletteChange() ? fixtures.map(fixture => colorModes.get(fixture.id)) : [];
-    const showRoles = isShow32() ? fixtures.map(show32FixtureRole) : [];
+    const showRoles = isShow32() || followsLiveShow() ? fixtures.map(show32FixtureRole) : [];
     showRig = isShow32() ? createShow32Rig(showRoles) : undefined;
     renderMeters();
-    stage.setFixtures(fixtures.length, usesMovingHeads() || isShow32() ? .86 : 1, showRoles);
-    if (running && fixtures.length) {
+    stage.setFixtures(fixtures.length, usesMovingHeads() || isShow32() || usesSavedEffect() || followsLiveShow() ? .86 : 1,
+        showRoles);
+    if (followSync) {
+        renderFollowFrame(followSync);
+    } else if (running && fixtures.length) {
         const now = performance.now();
         if (restartBeat) {
             anchorTime = now;

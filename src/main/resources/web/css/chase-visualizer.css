@@ -13,6 +13,7 @@
 .field select { min-width: 136px; }
 #chaseGroup { width: clamp(176px, 19vw, 240px); }
 #chasePattern { width: 204px; }
+#savedEffect { width: clamp(240px, 28vw, 360px); }
 #chaseClock { width: 151px; }
 .live-hint { flex-basis: 100%; }
 .bpm-controls { display: flex; gap: 5px; }
@@ -102,6 +103,7 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .field select, #chasePattern, #chaseGroup, #chaseClock { min-width: 0; width: 100%; }
+    #savedEffect { width: 100%; }
     #chaseBpm { flex: 1; min-width: 0; max-width: 76px; padding-inline: 2px; }
     .transport { width: 100%; }
     #chaseBeat { text-align: left; }
@@ -111,4 +113,6 @@
 }
 @media (max-width: 550px) {
     .show-timeline:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .chase-settings:has(.saved-effect-field:not([hidden])) > .field:first-child,
+    .saved-effect-field { grid-column: 1 / -1; }
 }

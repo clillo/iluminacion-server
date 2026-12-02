@@ -1,5 +1,6 @@
 const EMITTER_Z = -1.73;
 const FLOOR_THROW = 3.44;
+const MAX_DMX_16_BIT = 65535;
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const subtract = (a, b) => a.map((value, axis) => value - b[axis]);
@@ -169,6 +170,12 @@ function projectBeamAim(project, targetX, targetZ, spotRadius) {
     return { spot, outline, radius, spread: [left, right] };
 }
 
+function mapDmxToFloor(lamp, { pan, tilt }) {
+    const horizontal = Math.max(0, Math.min(MAX_DMX_16_BIT, pan)) / MAX_DMX_16_BIT;
+    const depth = Math.max(0, Math.min(MAX_DMX_16_BIT, tilt)) / MAX_DMX_16_BIT;
+    return { x: lamp.x * .55 + (horizontal - .5) * 8.4, z: -2.65 + depth * 5.4 };
+}
+
 function createLamps(project, count, fixtureRoles) {
     const spacing = 15 / Math.max(1, count - 1);
     const halfWidth = Math.min(.39, spacing * .33);
@@ -244,7 +251,8 @@ export class ChaseStage {
         this.lamps.forEach((lamp, index) => {
             if (!(levels[index] > 0)) return;
             let aim = lamp.aim;
-            const target = pose.floorTargets?.[index];
+            const dmx = pose.dmxPositions?.[index];
+            const target = dmx ? mapDmxToFloor(lamp, dmx) : pose.floorTargets?.[index];
             const panDegrees = pose.panAngles?.[index];
             if (target) {
                 aim = projectBeamAim(this.project, target.x, target.z, lamp.spotRadius);

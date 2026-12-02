@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#101418">
     <title>Visualizador 3D · Patrones de iluminación</title>
     <link rel="stylesheet" href="/css/config-theme.css?v=1">
-    <link rel="stylesheet" href="/css/chase-visualizer.css?v=7">
+    <link rel="stylesheet" href="/css/chase-visualizer.css?v=8">
 </head>
 <body>
     <main class="container">
@@ -30,7 +30,15 @@
                             <option value="fan">Apertura en abanico</option>
                             <option value="palette">Cambio de paleta</option>
                             <option value="show32">Show de 32 beats</option>
+                            <option value="saved">Efectos guardados</option>
+                            <option value="follow">Seguir show en vivo</option>
                         </select>
+                    </div>
+                </div>
+                <div class="field saved-effect-field" id="savedEffectField" hidden>
+                    <label for="savedEffect">Efecto JSON</label>
+                    <div class="select-wrap">
+                        <select id="savedEffect" disabled><option value="">Cargando efectos…</option></select>
                     </div>
                 </div>
                 <div class="field">
@@ -97,6 +105,6 @@
             <ol id="chaseFixtures" class="fixture-levels" aria-label="Estado de los fixtures"></ol>
         </section>
     </main>
-    <script type="module" src="/js/chase-visualizer.js?v=9"></script>
+    <script type="module" src="/js/chase-visualizer.js?v=11"></script>
 </body>
 </html>

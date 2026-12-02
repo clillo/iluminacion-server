@@ -7,10 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
@@ -21,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 public class ArtNet {
 
     static final int MAX_UNIVERSES = 2;
+    private static final int CHANNELS_PER_UNIVERSE = 512;
 
     public enum ArtNetMode {
         NON_ART_NET,
@@ -28,14 +26,10 @@ public class ArtNet {
         DIRECT_ART_NET
     }
 
-    protected final Map<Integer, byte[]> dmxData;
+    private final byte[][] dmxData = new byte[MAX_UNIVERSES][CHANNELS_PER_UNIVERSE];
     protected final List<ArtNetConnectionListener> connectionListeners = new CopyOnWriteArrayList<>();
 
-    private ArtNet(){
-        dmxData = new HashMap<>();
-        for (int i=0; i<MAX_UNIVERSES; i++)
-            dmxData.put(i, new byte[512]);
-    }
+    private ArtNet() { }
 
     private static final class InstanceHolder {
         private static ArtNet instance;
@@ -67,12 +61,39 @@ public class ArtNet {
     }
 
     private void send(final int universe, final int channel, final byte data){
-        dmxData.get(universe-1)[channel] = data;
-      //  System.out.println("ArtNet sent to " + universe + " " + channel + " " + data);
+        synchronized (dmxData) {
+            dmxData[universe - 1][channel] = data;
+        }
     }
 
     public void broadCast(){
     }
+
+    public OutputSnapshot outputSnapshot() {
+        final LiveDimmerChase chase = LiveDimmerChase.getInstance();
+        synchronized (chase) {
+            return new OutputSnapshot(isConnected(), composeOutput(chase.frame()));
+        }
+    }
+
+    protected final byte[][] composeOutput(final LiveDimmerChase.Frame frame) {
+        final byte[][] output;
+        synchronized (dmxData) {
+            output = copyUniverses(dmxData);
+        }
+        if (frame != null) {
+            for (int i = 0; i < output.length; i++) output[i] = frame.apply(i + 1, output[i]);
+        }
+        return output;
+    }
+
+    private static byte[][] copyUniverses(byte[][] universes) {
+        byte[][] copy = new byte[universes.length][];
+        for (int i = 0; i < copy.length; i++) copy[i] = universes[i].clone();
+        return copy;
+    }
+
+    public record OutputSnapshot(boolean artNetConnected, byte[][] universes) { }
 
     public boolean isConnected() {
         return false;
@@ -100,6 +121,7 @@ public class ArtNet {
         private final ScheduledExecutorService watcher;
         private volatile ArtNetClient artNetClient;
         private volatile ArtNetUtils.Detection detection;
+        private byte[][] lastOutput;
         private int missedPolls;
 
         private DirectArtNet() {
@@ -120,11 +142,19 @@ public class ArtNet {
                 final ArtNetClient client = artNetClient;
                 if (client == null) return;
 
-                final LiveDimmerChase.Frame frame = chase.frame();
+                final byte[][] output = composeOutput(chase.frame());
                 for (int i = 0; i < MAX_UNIVERSES; i++) {
-                    byte[] base = dmxData.get(i);
-                    client.broadcastDmx(0, i, frame == null ? base : frame.apply(i + 1, base));
+                    client.broadcastDmx(0, i, output[i]);
                 }
+                lastOutput = output;
+            }
+        }
+
+        @Override
+        public OutputSnapshot outputSnapshot() {
+            synchronized (LiveDimmerChase.getInstance()) {
+                if (lastOutput != null) return new OutputSnapshot(true, copyUniverses(lastOutput));
+                return super.outputSnapshot();
             }
         }
 
@@ -193,6 +223,7 @@ public class ArtNet {
             final LiveDimmerChase chase = LiveDimmerChase.getInstance();
             synchronized (chase) {
                 artNetClient = null;
+                lastOutput = null;
                 chase.stop();
             }
             client.stop();
