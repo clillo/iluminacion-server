@@ -7,6 +7,7 @@ import cl.clillo.lighting.config.DmxMapService;
 import cl.clillo.lighting.config.NetworkConfigService;
 import cl.clillo.lighting.config.ExternalConfigService;
 import cl.clillo.lighting.external.dmx.ArtNet;
+import cl.clillo.lighting.external.dmx.LiveDimmerChase;
 import cl.clillo.lighting.external.dmx.Dmx;
 import cl.clillo.lighting.model.Show;
 import cl.clillo.lighting.model.ShowCollection;
@@ -15,6 +16,7 @@ import cl.clillo.lighting.model.QLCScene;
 import cl.clillo.lighting.fixture.qlc.QLCFixture;
 import cl.clillo.lighting.model.QLCPoint;
 import cl.clillo.lighting.external.dmx.Dmx;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jetty.server.Server;
@@ -34,6 +36,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -51,6 +54,7 @@ public class WebServer {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final BeeEyeStateManager beeEyeStateManager = new BeeEyeStateManager();
     private final VirtualDJStatusManager virtualDJStatusManager = new VirtualDJStatusManager();
+    private final LiveDimmerChase liveChase = LiveDimmerChase.getInstance();
 
     public WebServer(int port) {
         this.port = port;
@@ -94,6 +98,7 @@ public class WebServer {
     }
 
     public void stop() throws Exception {
+        liveChase.stop();
         if (server != null && server.isStarted()) {
             server.stop();
             log.info("Web server stopped");
@@ -103,6 +108,8 @@ public class WebServer {
     /**
      * Servlet para la API REST
      */
+    private record ChaseCommand(List<Integer> fixtureIds, Integer bpm, UUID id) { }
+
     private class ApiServlet extends HttpServlet {
 
         @Override
@@ -158,7 +165,9 @@ public class WebServer {
         protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
             String path = req.getPathInfo();
             
-            if (path != null && path.startsWith("/shows/") && path.endsWith("/toggle")) {
+            if ("/chase/start".equals(path) || "/chase/heartbeat".equals(path) || "/chase/stop".equals(path)) {
+                handleLiveChase(req, resp, path);
+            } else if (path != null && path.startsWith("/shows/") && path.endsWith("/toggle")) {
                 // POST /api/shows/{id}/toggle - Activar/desactivar show
                 handleToggleShow(req, resp, path);
             } else if (path != null && path.equals("/beeeye/blackout")) {
@@ -201,6 +210,50 @@ public class WebServer {
             } else {
                 resp.setStatus(HttpServletResponse.SC_NOT_FOUND);
                 sendJsonResponse(resp, Map.of("error", "Not found"));
+            }
+        }
+
+        private void handleLiveChase(HttpServletRequest req, HttpServletResponse resp, String path)
+                throws IOException {
+            String contentType = req.getContentType();
+            if (contentType == null || !"application/json".equalsIgnoreCase(contentType.split(";", 2)[0].strip())) {
+                resp.setStatus(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE);
+                sendJsonResponse(resp, Map.of("error", "Envía una petición JSON."));
+                return;
+            }
+
+            try {
+                ChaseCommand command = objectMapper.readValue(req.getReader(), ChaseCommand.class);
+                if (command == null) throw new IllegalArgumentException("Petición de chase inválida.");
+                if ("/chase/start".equals(path)) {
+                    LiveDimmerChase.Status state;
+                    synchronized (liveChase) {
+                        state = ArtNet.getInstance().isConnected()
+                                ? liveChase.start(command.fixtureIds(), command.bpm()) : null;
+                    }
+                    if (state == null) {
+                        resp.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                        sendJsonResponse(resp, Map.of("error", "Conecta el nodo Art-Net para iniciar la salida."));
+                    } else {
+                        sendJsonResponse(resp, state);
+                    }
+                } else if (command.id() == null) {
+                    throw new IllegalArgumentException("Falta la sesión Art-Net.");
+                } else if ("/chase/heartbeat".equals(path)) {
+                    sendJsonResponse(resp, liveChase.renew(command.id(), command.bpm()));
+                } else {
+                    liveChase.stop(command.id());
+                    sendJsonResponse(resp, Map.of("status", "ok"));
+                }
+            } catch (JsonProcessingException e) {
+                resp.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                sendJsonResponse(resp, Map.of("error", "Petición de chase inválida."));
+            } catch (IllegalArgumentException e) {
+                resp.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                sendJsonResponse(resp, Map.of("error", e.getMessage()));
+            } catch (IllegalStateException e) {
+                resp.setStatus(HttpServletResponse.SC_CONFLICT);
+                sendJsonResponse(resp, Map.of("error", e.getMessage()));
             }
         }
 
@@ -615,7 +668,10 @@ public class WebServer {
                 
                 // Actualizar configuración
                 FixturesConfigService configService = FixturesConfigService.getInstance();
-                configService.updateFixture(fixtureConfig);
+                synchronized (liveChase) {
+                    liveChase.stop();
+                    configService.updateFixture(fixtureConfig);
+                }
                 
                 // Recargar fixtures en ShowCollection para aplicar cambios
                 try {

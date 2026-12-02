@@ -1,8 +1,17 @@
-import { sampleChase } from './chase-pattern.js';
-import { ChaseStage } from './chase-stage.js';
+import {
+    sampleChase, sampleDownbeatAccent, sampleMirrorSweep, sampleFanOpening, samplePaletteChange
+} from './chase-pattern.js?v=5';
+import { ChaseStage } from './chase-stage.js?v=4';
 
 const stage = new ChaseStage(document.getElementById('chaseStage'));
+const patternSelect = document.getElementById('chasePattern');
+const title = document.getElementById('chaseTitle');
+const patternHint = document.getElementById('patternHint');
 const groupSelect = document.getElementById('chaseGroup');
+const outputSelect = document.getElementById('chaseOutput');
+const artNetOption = outputSelect.querySelector('[value="artnet"]');
+const outputLabel = document.getElementById('outputLabel');
+const liveHint = document.getElementById('liveHint');
 const bpmInput = document.getElementById('chaseBpm');
 const slowerButton = document.getElementById('slowerBpm');
 const fasterButton = document.getElementById('fasterBpm');
@@ -19,25 +28,39 @@ const fixtureGroups = [];
 let fixtures = [];
 let meters = [];
 let levels = [];
+let colors = [];
+let colorModes;
+let paletteLoading = false;
+let preferredPaletteGroup;
+let fixtureColorModes = [];
 let bpm = Number(bpmInput.value);
+let playbackBpm = bpm;
+let liveId = null;
+let heartbeatTimer;
+let renewingId;
+let pending = false;
+let pageGeneration = 0;
 let running = false;
 let frameId;
 let anchorTime = 0;
 let anchorBeat = 0;
 
 function beatAt(time) {
-    return anchorBeat + Math.max(0, time - anchorTime) * bpm / 60000;
+    return anchorBeat + Math.max(0, time - anchorTime) * playbackBpm / 60000;
 }
 
 function setBpm(value) {
-    if (running && value !== bpm) {
+    if (!liveId && running && value !== bpm) {
         const now = performance.now();
         anchorBeat = beatAt(now);
         anchorTime = now;
     }
+    const changed = bpm !== value;
     bpm = value;
+    if (!liveId) playbackBpm = value;
     slowerButton.disabled = bpm <= minBpm;
     fasterButton.disabled = bpm >= maxBpm;
+    if (liveId && changed) renewLiveChase();
 }
 
 bpmInput.addEventListener('input', () => {
@@ -57,17 +80,67 @@ for (const [button, step] of [[slowerButton, -1], [fasterButton, 1]]) {
     });
 }
 
+function isDownbeatAccent() {
+    return patternSelect.value === 'accent';
+}
+
+function isMirrorSweep() {
+    return patternSelect.value === 'mirror';
+}
+
+function isFanOpening() {
+    return patternSelect.value === 'fan';
+}
+
+function isPaletteChange() {
+    return patternSelect.value === 'palette';
+}
+
+function usesMovingHeads() {
+    return isMirrorSweep() || isFanOpening();
+}
+
 function describeUi(sample) {
-    const beat = sample ? `Beat ${sample.step + 1}` : 'Beat —';
-    const direction = fixtures.length === 1 ? 'Un fixture' :
-        sample && sample.to < sample.from ? 'Derecha a izquierda' : 'Izquierda a derecha';
+    const mirrored = isMirrorSweep();
+    let beat = 'Beat —';
+    let direction;
+    if (isDownbeatAccent()) {
+        direction = sample ? `Compás ${sample.bar}` : '4/4';
+        if (sample) beat = `Beat ${sample.beatInBar}/4`;
+    } else if (mirrored) {
+        direction = sample ? (sample.opening ? 'Abriendo' : 'Cerrando') : 'Ciclo de 8 beats';
+        if (sample) beat = `Beat ${sample.beatInCycle}/8`;
+    } else if (isFanOpening()) {
+        direction = sample ? (sample.complete ? 'Abierto' : 'Abriendo') : 'Apertura de 4 beats';
+        if (sample) beat = `Beat ${sample.beatInOpening}/4`;
+    } else if (isPaletteChange()) {
+        direction = sample?.paletteName ?? 'Bloques de 16 beats';
+        if (sample) beat = `Beat ${sample.beatInBlock}/16`;
+    } else {
+        direction = fixtures.length === 1 ? 'Un fixture' :
+            sample && sample.to < sample.from ? 'Derecha a izquierda' : 'Izquierda a derecha';
+        if (sample) beat = `Beat ${sample.step + 1}`;
+    }
 
     if (beatLabel.textContent !== beat) beatLabel.textContent = beat;
     if (directionLabel.textContent !== direction) directionLabel.textContent = direction;
-    progress.style.transform = `scaleX(${sample?.phase ?? 0})`;
+    progress.style.transform = `scaleX(${sample?.progress ?? sample?.phase ?? 0})`;
 
-    meters.forEach(({ row, value, fill }, index) => {
+    meters.forEach(({ row, value, fill, pan, swatch }, index) => {
+        const angle = sample?.panAngles?.[index];
+        pan.hidden = !mirrored;
+        if (!pan.hidden) {
+            const degrees = Math.round(angle ?? 0);
+            const sign = degrees < 0 ? '−' : degrees > 0 ? '+' : '';
+            const label = angle === undefined ? 'Pan —' : `Pan ${sign}${Math.abs(degrees)}°`;
+            if (pan.textContent !== label) pan.textContent = label;
+        }
         const level = levels[index];
+        if (swatch) {
+            const color = sample?.colors?.[index];
+            const background = color ? `rgb(${color.join(', ')})` : '';
+            if (swatch.style.backgroundColor !== background) swatch.style.backgroundColor = background;
+        }
         const percent = Math.round(level * 100);
         const percentLabel = `${percent}%`;
         if (value.textContent === percentLabel) return;
@@ -78,37 +151,235 @@ function describeUi(sample) {
 }
 
 function render(sample) {
-    levels.fill(0);
-    if (sample) {
-        levels[sample.from] = 1 - sample.incoming;
-        levels[sample.to] += sample.incoming;
+    if (sample?.colors) {
+        if (sample.colors.some((color, index) => color !== colors[index] || sample.levels[index] !== levels[index])) {
+            colors = sample.colors;
+            levels = sample.levels;
+            stage.render(levels, sample);
+        }
+    } else if (sample?.level !== undefined) {
+        if (sample.panAngles || sample.floorTargets || levels.some(level => level !== sample.level)) {
+            levels.fill(sample.level);
+            stage.render(levels, sample);
+        }
+    } else {
+        colors = [];
+        levels.fill(0);
+        if (sample) {
+            levels[sample.from] = 1 - sample.incoming;
+            levels[sample.to] += sample.incoming;
+        }
+        stage.render(levels);
     }
-    stage.render(levels);
     describeUi(sample);
 }
 
-function drawFrame(time) {
-    render(sampleChase(beatAt(time), fixtures.length));
-    frameId = requestAnimationFrame(drawFrame);
+function renderAt(beat) {
+    let sample;
+    switch (patternSelect.value) {
+        case 'accent': sample = sampleDownbeatAccent(beat); break;
+        case 'mirror': sample = sampleMirrorSweep(beat, fixtures.length); break;
+        case 'fan': sample = sampleFanOpening(beat, fixtures.length); break;
+        case 'palette': sample = samplePaletteChange(beat, fixtureColorModes); break;
+        default: sample = sampleChase(beat, fixtures.length);
+    }
+    render(sample);
+    return sample.complete;
 }
 
-function setRunning(next) {
+function drawFrame(time) {
+    const complete = renderAt(beatAt(time));
+    frameId = complete ? undefined : requestAnimationFrame(drawFrame);
+}
+
+function setStatus(message, error = false) {
+    status.textContent = message;
+    status.classList.toggle('error', error);
+}
+
+function supportsArtNet() {
+    return patternSelect.value === 'chase';
+}
+
+function isLiveOutput() {
+    return supportsArtNet() && outputSelect.value === 'artnet';
+}
+
+function updateControls() {
+    const locked = pending || Boolean(liveId);
+    patternSelect.disabled = locked;
+    groupSelect.disabled = !fixtures.length || locked;
+    outputSelect.disabled = locked || !supportsArtNet();
+    autoButton.disabled = pending || !fixtures.length || (isLiveOutput() && fixtures.length < 2);
+}
+
+function setRunning(next, state = null) {
     if (next === running) return;
     running = next;
     autoButton.setAttribute('aria-pressed', String(running));
-    status.textContent = running ? 'En marcha' : 'Detenido';
 
     if (running) {
-        anchorTime = performance.now();
-        anchorBeat = 0;
-        drawFrame(anchorTime);
+        if (state) syncPlayback(state);
+        else {
+            anchorTime = performance.now();
+            anchorBeat = 0;
+            playbackBpm = bpm;
+        }
+        setStatus(state ? 'Salida Art-Net activa' : 'En marcha');
+        drawFrame(performance.now());
     } else {
         cancelAnimationFrame(frameId);
         render(null);
+        setStatus('Detenido');
+    }
+    updateControls();
+}
+
+async function postChase(action, payload, keepalive = false) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    try {
+        const sentAt = performance.now();
+        const response = await fetch(`/api/chase/${action}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload), signal: controller.signal, keepalive
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data) {
+            throw new Error(data?.error || 'Abre el visualizador desde el servidor Java actualizado.');
+        }
+        return { ...data, sentAt };
+    } finally {
+        clearTimeout(timer);
     }
 }
 
-autoButton.addEventListener('click', () => setRunning(!running));
+function syncPlayback(state) {
+    anchorTime = performance.now();
+    playbackBpm = state.bpm;
+    const travel = (anchorTime - state.sentAt) / 2;
+    anchorBeat = state.beat + travel * playbackBpm / 60000;
+}
+
+async function renewLiveChase() {
+    const id = liveId;
+    if (!id || renewingId === id) return;
+
+    renewingId = id;
+    const requestedBpm = bpm;
+    try {
+        const state = await postChase('heartbeat', { id, bpm: requestedBpm });
+        if (liveId === id) syncPlayback(state);
+    } catch (error) {
+        if (liveId === id) {
+            clearLiveState();
+            setStatus(error.name === 'AbortError' ? 'Se perdió la comunicación con el servidor.' : error.message, true);
+            postChase('stop', { id }, true).catch(() => {});
+        }
+    } finally {
+        if (renewingId === id) renewingId = null;
+    }
+    if (liveId === id && bpm !== requestedBpm) renewLiveChase();
+}
+
+function clearLiveState() {
+    clearInterval(heartbeatTimer);
+    liveId = null;
+    setRunning(false);
+}
+
+async function toggleLiveChase() {
+    pending = true;
+    updateControls();
+    try {
+        if (liveId) {
+            const id = liveId;
+            clearLiveState();
+            setStatus('Deteniendo salida Art-Net…');
+            await postChase('stop', { id }, true);
+            setStatus('Detenido');
+        } else {
+            setStatus('Iniciando salida Art-Net…');
+            const generation = pageGeneration;
+            const state = await postChase('start', { bpm, fixtureIds: fixtures.map(fixture => fixture.id) });
+            if (generation !== pageGeneration) {
+                postChase('stop', { id: state.id }, true).catch(() => {});
+                return;
+            }
+            liveId = state.id;
+            setRunning(true, state);
+            heartbeatTimer = setInterval(renewLiveChase, 1000);
+            if (state.bpm !== bpm) renewLiveChase();
+        }
+    } catch (error) {
+        setStatus(error.name === 'AbortError' ? 'El servidor no respondió a tiempo.' : error.message, true);
+    } finally {
+        pending = false;
+        updateControls();
+    }
+}
+
+autoButton.addEventListener('click', () => {
+    if (isLiveOutput()) toggleLiveChase();
+    else setRunning(!running);
+});
+
+function showOutput() {
+    outputLabel.textContent = isLiveOutput() ? 'Salida Art-Net' : 'Simulación local';
+    liveHint.hidden = !isLiveOutput();
+}
+
+outputSelect.addEventListener('change', () => {
+    setRunning(false);
+    showOutput();
+    showReadyStatus();
+    updateControls();
+});
+
+function updatePattern() {
+    if (isDownbeatAccent()) {
+        title.textContent = 'Acento de compás';
+        patternHint.textContent = 'Los fixtures suben juntos en el primer beat y vuelven al nivel base en medio beat.';
+    } else if (isMirrorSweep()) {
+        title.textContent = 'Barrido en espejo';
+        patternHint.textContent = 'Los cabezales giran en sentidos opuestos. Abren en cuatro beats y cierran en los cuatro siguientes.';
+    } else if (isFanOpening()) {
+        title.textContent = 'Apertura en abanico';
+        patternHint.textContent = 'Los haces parten cerca del centro, se separan en cuatro beats y mantienen la apertura final.';
+    } else if (isPaletteChange()) {
+        title.textContent = 'Cambio de paleta';
+        patternHint.textContent = 'Cada 16 beats cambia la paleta. Los RGB funden en un beat y las ruedas cambian con el dimmer a cero.';
+    } else {
+        title.textContent = 'Chase de ida y vuelta';
+        patternHint.textContent = 'Un fixture por beat, con fundido entre posiciones.';
+    }
+
+    if (!supportsArtNet()) outputSelect.value = 'preview';
+    artNetOption.disabled = !supportsArtNet();
+    showOutput();
+    if (fixtureGroups.length) {
+        const preferred = groupSelect.value;
+        if (isPaletteChange() && !colorModes) {
+            if (preferred !== '') preferredPaletteGroup = preferred;
+            loadPaletteModes();
+        }
+        updateFixtureOptions(preferred, isFanOpening() || isPaletteChange());
+    } else {
+        render(null);
+        updateControls();
+    }
+}
+
+patternSelect.addEventListener('change', updatePattern);
+
+window.addEventListener('pagehide', () => {
+    pageGeneration++;
+    if (liveId) {
+        const id = liveId;
+        clearLiveState();
+        postChase('stop', { id }, true).catch(() => {});
+    }
+});
 
 function renderMeters() {
     const fragment = document.createDocumentFragment();
@@ -132,28 +403,133 @@ function renderMeters() {
         const fill = document.createElement('span');
         fill.className = 'fixture-fill';
         bar.append(fill);
-        row.append(metadata, bar);
+        const pan = document.createElement('span');
+        pan.className = 'fixture-pan';
+        pan.hidden = true;
+        row.append(metadata, bar, pan);
+        let swatch;
+        if (isPaletteChange()) {
+            const colorHint = document.createElement('span');
+            colorHint.className = 'fixture-color';
+            swatch = document.createElement('span');
+            swatch.className = 'fixture-swatch';
+            swatch.setAttribute('aria-hidden', 'true');
+            colorHint.append(swatch, colorModes.get(fixture.id) === 'wheel' ? 'Rueda de color' : 'RGB');
+            row.append(colorHint);
+        }
         fragment.append(row);
-        return { row, value, fill };
+        return { row, value, fill, pan, swatch };
     });
     fixtureList.replaceChildren(fragment);
 }
 
-function selectGroup() {
-    fixtures = fixtureGroups[Number(groupSelect.value)].fixtures;
-    levels = new Array(fixtures.length).fill(0);
-    renderMeters();
-    stage.setFixtures(fixtures.length);
-    if (running) {
-        anchorTime = performance.now();
-        anchorBeat = 0;
-        render(sampleChase(0, fixtures.length));
-    } else {
-        render(null);
+function showReadyStatus() {
+    if (!fixtures.length) {
+        if (isPaletteChange()) {
+            if (paletteLoading) setStatus('Leyendo el patch DMX…');
+            else if (!colorModes) setStatus('No se pudo leer el patch DMX.', true);
+            else setStatus('No hay fixtures activos con RGB o rueda y dimmer.');
+        } else if (usesMovingHeads() && fixtureGroups.length) setStatus('Se necesitan al menos dos cabezales activos.');
+        return;
     }
+    setStatus(isLiveOutput() && fixtures.length < 2 ? 'Selecciona al menos dos fixtures.' : 'Preparado');
 }
 
-groupSelect.addEventListener('change', selectGroup);
+function fixturesForPattern(group) {
+    if (!group) return [];
+    if (isPaletteChange()) return group.fixtures.filter(fixture => colorModes?.has(fixture.id));
+    return usesMovingHeads() ? group.fixtures.filter(fixture => fixture.type === 'robotic') : group.fixtures;
+}
+
+function updateFixtureOptions(preferred, restartBeat = false) {
+    const minCount = usesMovingHeads() ? 2 : 1;
+    const allName = isPaletteChange() ? 'Todos con color' : usesMovingHeads() ? 'Todos los cabezales' : null;
+    const choices = fixtureGroups.map((group, index) => ({
+        value: String(index),
+        name: index === 0 && allName ? allName : group.name,
+        count: fixturesForPattern(group).length
+    })).filter(group => group.count >= minCount);
+    const selected = choices.find(group => group.value === preferred) ??
+        choices.find(group => group.value !== '0' && group.count > 1) ?? choices[0];
+    if (selected) {
+        groupSelect.replaceChildren(...choices.map(group => new Option(`${group.name} · ${group.count}`, group.value)));
+        groupSelect.value = selected.value;
+    } else {
+        groupSelect.replaceChildren(new Option('Sin grupos disponibles', ''));
+    }
+    selectGroup(restartBeat);
+}
+
+function selectGroup(restartBeat) {
+    const group = groupSelect.value === '' ? null : fixtureGroups[Number(groupSelect.value)];
+    fixtures = fixturesForPattern(group);
+    levels = new Array(fixtures.length).fill(0);
+    colors = [];
+    fixtureColorModes = isPaletteChange() ? fixtures.map(fixture => colorModes.get(fixture.id)) : [];
+    renderMeters();
+    stage.setFixtures(fixtures.length, usesMovingHeads() ? .86 : 1);
+    if (running && fixtures.length) {
+        const now = performance.now();
+        if (restartBeat) {
+            anchorTime = now;
+            anchorBeat = 0;
+        }
+        cancelAnimationFrame(frameId);
+        drawFrame(now);
+    } else {
+        if (running) setRunning(false);
+        else render(null);
+        showReadyStatus();
+    }
+    updateControls();
+}
+
+groupSelect.addEventListener('change', () => selectGroup(true));
+
+function detectColorModes(dmxMap) {
+    const channelsByFixture = new Map();
+    const rgbNames = new Map([
+        ['red', 'red'], ['rojo', 'red'], ['green', 'green'], ['verde', 'green'], ['blue', 'blue'], ['azul', 'blue']
+    ]);
+    for (const { fixtureId, channelName } of dmxMap) {
+        if (!channelName) continue;
+        if (!channelsByFixture.has(fixtureId)) channelsByFixture.set(fixtureId, new Set());
+        channelsByFixture.get(fixtureId).add(channelName.trim().toLowerCase().replace(/[_-]+/g, ' '));
+    }
+
+    const modes = new Map();
+    for (const [id, channels] of channelsByFixture) {
+        const rgbBanks = new Map();
+        for (const channel of channels) {
+            const [name, ...suffix] = channel.split('.');
+            const color = rgbNames.get(name);
+            if (!color) continue;
+            const bank = suffix.join('.');
+            if (!rgbBanks.has(bank)) rgbBanks.set(bank, new Set());
+            rgbBanks.get(bank).add(color);
+        }
+        if ([...rgbBanks.values()].some(colors => colors.size === 3)) modes.set(id, 'rgb');
+        else if ((channels.has('color wheel') || channels.has('rueda de color')) &&
+            (channels.has('dimmer') || channels.has('master dimmer'))) modes.set(id, 'wheel');
+    }
+    return modes;
+}
+
+async function loadPaletteModes() {
+    if (paletteLoading) return;
+    paletteLoading = true;
+    try {
+        const response = await fetch('/api/dmx-map');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const { dmxMap } = await response.json();
+        colorModes = detectColorModes(dmxMap);
+    } catch (error) {
+        console.error('Error cargando el patch DMX del visualizador:', error);
+    } finally {
+        paletteLoading = false;
+        if (isPaletteChange()) updateFixtureOptions(preferredPaletteGroup, true);
+    }
+}
 
 async function loadFixtures() {
     try {
@@ -164,7 +540,7 @@ async function loadFixtures() {
             .sort((a, b) => a.universe - b.universe || a.address - b.address || a.id - b.id);
         if (!active.length) {
             groupSelect.replaceChildren(new Option('Sin fixtures activos', ''));
-            status.textContent = 'No hay fixtures activos en la configuración.';
+            setStatus('No hay fixtures activos en la configuración.');
             return;
         }
 
@@ -178,19 +554,14 @@ async function loadFixtures() {
         for (const [name, members] of byModel) {
             fixtureGroups.push({ name, fixtures: members });
         }
-        groupSelect.replaceChildren(...fixtureGroups.map((group, index) =>
-            new Option(`${group.name} · ${group.fixtures.length}`, index)));
-        const firstGroup = fixtureGroups.findIndex((group, index) => index > 0 && group.fixtures.length > 1);
-        groupSelect.value = String(Math.max(0, firstGroup));
-        groupSelect.disabled = false;
-        autoButton.disabled = false;
-        status.textContent = 'Preparado';
-        selectGroup();
+        if (isPaletteChange()) updatePattern();
+        else updateFixtureOptions();
     } catch (error) {
         groupSelect.replaceChildren(new Option('Fixtures no disponibles', ''));
-        status.textContent = 'No se pudieron cargar los fixtures.';
+        setStatus('No se pudieron cargar los fixtures.', true);
         console.error('Error cargando fixtures del visualizador:', error);
     }
 }
 
+updatePattern();
 loadFixtures();

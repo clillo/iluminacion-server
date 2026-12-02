@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 public class ArtNet {
 
-    private static final int MAX_UNIVERSES = 2;
+    static final int MAX_UNIVERSES = 2;
 
     public enum ArtNetMode {
         NON_ART_NET,
@@ -115,14 +115,16 @@ public class ArtNet {
 
         @Override
         public void broadCast(){
-            final ArtNetClient client = artNetClient;
-            if (client == null)
-                return;
+            final LiveDimmerChase chase = LiveDimmerChase.getInstance();
+            synchronized (chase) {
+                final ArtNetClient client = artNetClient;
+                if (client == null) return;
 
-            for (int i=0; i<MAX_UNIVERSES; i++) {
-              //  artNetClient.unicastDmx(artnetAddress, 0, i, dmxData.get(i));
-                client.broadcastDmx(0, i, dmxData.get(i));
-               // System.out.println("Broadcaster: " + i+"\t"+ Arrays.toString(dmxData.get(i)));
+                final LiveDimmerChase.Frame frame = chase.frame();
+                for (int i = 0; i < MAX_UNIVERSES; i++) {
+                    byte[] base = dmxData.get(i);
+                    client.broadcastDmx(0, i, frame == null ? base : frame.apply(i + 1, base));
+                }
             }
         }
 
@@ -188,7 +190,11 @@ public class ArtNet {
 
         private void disconnect() {
             final ArtNetClient client = artNetClient;
-            artNetClient = null;
+            final LiveDimmerChase chase = LiveDimmerChase.getInstance();
+            synchronized (chase) {
+                artNetClient = null;
+                chase.stop();
+            }
             client.stop();
             log.info("Art-Net node {} disconnected", detection.nodeAddress().getHostAddress());
             detection = null;

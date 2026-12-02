@@ -1,3 +1,6 @@
+const EMITTER_Z = -1.73;
+const FLOOR_THROW = 3.44;
+
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const subtract = (a, b) => a.map((value, axis) => value - b[axis]);
 const cross = (a, b) => [
@@ -10,12 +13,12 @@ const normalize = vector => {
     return vector.map(value => value / length);
 };
 
-function perspective(width, height) {
+function perspective(width, height, zoom) {
     const camera = [4.3, 5.4, 15.5];
     const forward = normalize(subtract([0, 1.95, 0], camera));
     const right = normalize(cross(forward, [0, 1, 0]));
     const up = cross(right, forward);
-    const focalLength = Math.min(width * .91, height * 1.92);
+    const focalLength = Math.min(width * .91, height * 1.92) * zoom;
 
     return point => {
         const offset = subtract(point, camera);
@@ -116,10 +119,12 @@ function drawStage(context, width, height, project, lamps) {
     }
 }
 
-function drawBeam(context, lamp, level) {
-    const { emitter, spot, outline, lensRadius, spread, hue } = lamp;
-    const radius = Math.max(1, ...outline.map(point => Math.hypot(point.x - spot.x, point.y - spot.y)));
-    const color = alpha => `hsla(${hue}, 100%, 82%, ${(alpha * level).toFixed(4)})`;
+function drawBeam(context, lamp, aim, level, rgb) {
+    const { emitter, lensRadius, hue } = lamp;
+    const { spot, outline, spread, radius } = aim;
+    const color = rgb
+        ? alpha => `rgba(${rgb.join(', ')}, ${(alpha * level).toFixed(4)})`
+        : alpha => `hsla(${hue}, 100%, 82%, ${(alpha * level).toFixed(4)})`;
 
     const light = context.createRadialGradient(spot.x, spot.y, 0, spot.x, spot.y, radius);
     light.addColorStop(0, color(.9));
@@ -150,20 +155,34 @@ function drawBeam(context, lamp, level) {
     context.fillRect(emitter.x - lensRadius * 4.5, emitter.y - lensRadius * 4.5, lensRadius * 9, lensRadius * 9);
 }
 
+function projectBeamAim(project, targetX, targetZ, spotRadius) {
+    const spot = project([targetX, .025, targetZ]);
+    const outline = ellipseOnFloor(project, targetX, targetZ, spotRadius);
+    let left = outline[0];
+    let right = outline[0];
+    let radius = 1;
+    for (const point of outline) {
+        if (point.x < left.x) left = point;
+        if (point.x > right.x) right = point;
+        radius = Math.max(radius, Math.hypot(point.x - spot.x, point.y - spot.y));
+    }
+    return { spot, outline, radius, spread: [left, right] };
+}
+
 function createLamps(project, count) {
     const spacing = 15 / Math.max(1, count - 1);
     const halfWidth = Math.min(.39, spacing * .33);
+    const spotRadius = Math.min(.81, spacing * .46);
     return Array.from({ length: count }, (_, index) => {
         const x = count === 1 ? 0 : -7.5 + index * spacing;
-        const emitter = project([x, 3.73, -1.73]);
-        const spot = project([x, .025, 1.71]);
-        const outline = ellipseOnFloor(project, x, 1.71, Math.min(.81, spacing * .46));
-        const left = outline.reduce((edge, point) => point.x < edge.x ? point : edge);
-        const right = outline.reduce((edge, point) => point.x > edge.x ? point : edge);
-        const lensEdge = project([x + halfWidth * .45, 3.73, -1.73]);
-        return { x, halfWidth, emitter, spot, outline, spread: [left, right],
+        const emitter = project([x, 3.73, EMITTER_Z]);
+        const lensEdge = project([x + halfWidth * .45, 3.73, EMITTER_Z]);
+        return {
+            x, halfWidth, emitter, spotRadius,
+            aim: projectBeamAim(project, x, EMITTER_Z + FLOOR_THROW, spotRadius),
             lensRadius: Math.max(2.25, Math.abs(lensEdge.x - emitter.x)),
-            hue: index % 2 === 0 ? 81 : 198 };
+            hue: index % 2 === 0 ? 81 : 198
+        };
     });
 }
 
@@ -173,17 +192,21 @@ export class ChaseStage {
         this.context = canvas.getContext('2d');
         this.backdrop = document.createElement('canvas');
         this.fixtureCount = 0;
+        this.zoom = 1;
         this.lamps = [];
         this.levels = [];
+        this.pose = {};
         this.width = 0;
         this.height = 0;
         this.density = 0;
         new ResizeObserver(() => this.resize()).observe(canvas);
     }
 
-    setFixtures(count) {
+    setFixtures(count, zoom = 1) {
         this.fixtureCount = count;
+        this.zoom = zoom;
         this.levels = [];
+        this.pose = {};
         this.resize(true);
     }
 
@@ -199,23 +222,35 @@ export class ChaseStage {
         this.density = density;
         this.backdrop.width = this.canvas.width = Math.round(width * density);
         this.backdrop.height = this.canvas.height = Math.round(height * density);
-        const project = perspective(width, height);
-        this.lamps = createLamps(project, this.fixtureCount);
+        this.project = perspective(width, height, this.zoom);
+        this.lamps = createLamps(this.project, this.fixtureCount);
         const background = this.backdrop.getContext('2d');
         background.scale(density, density);
-        drawStage(background, width, height, project, this.lamps);
-        this.render(this.levels);
+        drawStage(background, width, height, this.project, this.lamps);
+        this.render(this.levels, this.pose);
     }
 
-    render(levels) {
+    render(levels, pose = {}) {
         this.levels = levels;
+        this.pose = pose;
         if (!this.context || !this.width) return;
 
         this.context.setTransform(1, 0, 0, 1, 0, 0);
         this.context.drawImage(this.backdrop, 0, 0);
         this.context.setTransform(this.density, 0, 0, this.density, 0, 0);
         this.lamps.forEach((lamp, index) => {
-            if (levels[index] > 0) drawBeam(this.context, lamp, levels[index]);
+            if (!(levels[index] > 0)) return;
+            let aim = lamp.aim;
+            const target = pose.floorTargets?.[index];
+            const panDegrees = pose.panAngles?.[index];
+            if (target) {
+                aim = projectBeamAim(this.project, target.x, target.z, lamp.spotRadius);
+            } else if (panDegrees) {
+                const pan = panDegrees * Math.PI / 180;
+                aim = projectBeamAim(this.project, lamp.x + FLOOR_THROW * Math.sin(pan),
+                    EMITTER_Z + FLOOR_THROW * Math.cos(pan), lamp.spotRadius);
+            }
+            drawBeam(this.context, lamp, aim, levels[index], pose.colors?.[index]);
         });
     }
 }

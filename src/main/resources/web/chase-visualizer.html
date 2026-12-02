@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#101418">
-    <title>Visualizador 3D · Chase</title>
+    <title>Visualizador 3D · Patrones de iluminación</title>
     <link rel="stylesheet" href="/css/config-theme.css?v=1">
-    <link rel="stylesheet" href="/css/chase-visualizer.css?v=1">
+    <link rel="stylesheet" href="/css/chase-visualizer.css?v=5">
 </head>
 <body>
     <main class="container">
@@ -15,15 +15,36 @@
                 <a href="/" class="back-btn">Volver al inicio</a>
                 <h1>Visualizador 3D</h1>
             </div>
-            <p class="preview-label">Simulación local</p>
+            <p class="preview-label" id="outputLabel">Simulación local</p>
         </header>
 
-        <section class="panel chase-controls" aria-label="Controles del chase">
+        <section class="panel chase-controls" aria-label="Controles del visualizador">
             <div class="chase-settings">
+                <div class="field">
+                    <label for="chasePattern">Patrón</label>
+                    <div class="select-wrap">
+                        <select id="chasePattern">
+                            <option value="chase">Chase de ida y vuelta</option>
+                            <option value="accent">Acento de compás</option>
+                            <option value="mirror">Barrido en espejo</option>
+                            <option value="fan">Apertura en abanico</option>
+                            <option value="palette">Cambio de paleta</option>
+                        </select>
+                    </div>
+                </div>
                 <div class="field">
                     <label for="chaseGroup">Fixtures</label>
                     <div class="select-wrap">
                         <select id="chaseGroup" disabled><option>Cargando fixtures…</option></select>
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="chaseOutput">Salida</label>
+                    <div class="select-wrap">
+                        <select id="chaseOutput">
+                            <option value="preview">Simulación</option>
+                            <option value="artnet">Art-Net</option>
+                        </select>
                     </div>
                 </div>
                 <div class="field">
@@ -39,13 +60,14 @@
                 <p id="chaseStatus" role="status">Cargando fixtures…</p>
                 <button type="button" class="control-btn auto-button" id="autoChase" aria-pressed="false" disabled>Auto</button>
             </div>
+            <p id="liveHint" class="stage-hint live-hint" hidden>Enciende los fixtures con sus controles habituales. El chase modula sus dimmers y usa el orden que ves en el escenario.</p>
         </section>
 
         <section class="panel stage-panel" aria-labelledby="chaseTitle">
             <div class="stage-header">
                 <div>
                     <h2 id="chaseTitle">Chase de ida y vuelta</h2>
-                    <p class="stage-hint">Un fixture por beat, con fundido entre posiciones.</p>
+                    <p class="stage-hint" id="patternHint">Un fixture por beat, con fundido entre posiciones.</p>
                 </div>
                 <div class="beat-display" aria-hidden="true">
                     <span id="chaseDirection">Izquierda a derecha</span>
@@ -56,9 +78,9 @@
                 <canvas id="chaseStage" aria-label="Escenario 3D con los fixtures ordenados de izquierda a derecha"></canvas>
                 <div class="beat-track" aria-hidden="true"><span id="beatProgress"></span></div>
             </div>
-            <ol id="chaseFixtures" class="fixture-levels" aria-label="Intensidad de los fixtures"></ol>
+            <ol id="chaseFixtures" class="fixture-levels" aria-label="Estado de los fixtures"></ol>
         </section>
     </main>
-    <script type="module" src="/js/chase-visualizer.js?v=1"></script>
+    <script type="module" src="/js/chase-visualizer.js?v=6"></script>
 </body>
 </html>

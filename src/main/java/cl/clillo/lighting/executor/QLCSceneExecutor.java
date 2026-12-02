@@ -1,6 +1,7 @@
 package cl.clillo.lighting.executor;
 
 import cl.clillo.lighting.external.dmx.Dmx;
+import cl.clillo.lighting.external.dmx.LiveDimmerChase;
 import cl.clillo.lighting.fixture.qlc.QLCFixture;
 import cl.clillo.lighting.model.ColorsCatalog;
 import cl.clillo.lighting.model.LedPoint;
@@ -86,6 +87,7 @@ public class QLCSceneExecutor extends AbstractExecutor {
         }
 
         if (scene.isTotalBlackout()){
+            LiveDimmerChase.getInstance().stop();
             for (Show show: ShowCollection.getInstance().getShowList())
                 show.setExecuting(false);
         }

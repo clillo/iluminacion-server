@@ -7,16 +7,20 @@
     justify-content: space-between;
 }
 .chase-controls { margin-bottom: 14px; }
-.chase-settings { justify-content: flex-start; }
+.chase-settings { justify-content: flex-start; column-gap: clamp(12px, 2vw, 22px); }
 .field { min-width: 0; }
 .field label { display: block; margin-bottom: 6px; color: var(--muted); font-size: .875rem; }
-.field select { width: clamp(180px, 25vw, 290px); }
+.field select { min-width: 136px; }
+#chaseGroup { width: clamp(176px, 19vw, 240px); }
+#chasePattern { width: 204px; }
+.live-hint { flex-basis: 100%; }
 .bpm-controls { display: flex; gap: 5px; }
 .bpm-controls button { min-width: 44px; font-size: 1.125rem; }
 #chaseBpm { width: 76px; text-align: center; font: 600 1rem var(--mono); appearance: textfield; }
 #chaseBpm::-webkit-inner-spin-button, #chaseBpm::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .transport { align-items: center; }
 #chaseStatus { color: var(--muted); font-size: .875rem; }
+#chaseStatus.error { color: var(--danger); }
 .transport:has([aria-pressed="true"]) #chaseStatus { color: var(--accent); }
 .auto-button { min-width: 88px; }
 .auto-button[aria-pressed="true"] {
@@ -65,13 +69,22 @@
 .fixture-level.is-lit { border-color: #617749; }
 .fixture-metadata { display: flex; justify-content: space-between; gap: 5px; font-size: .8125rem; }
 .fixture-name { min-width: 0; overflow-wrap: anywhere; }
+.fixture-pan { display: block; margin-top: 5px; color: var(--blue); font: .8125rem var(--mono); }
+.fixture-color { display: flex; align-items: center; gap: 6px; margin-top: 5px; color: var(--muted); font-size: .8125rem; }
+.fixture-swatch { flex: 0 0 9px; height: 9px; border-radius: 50%; background: #3b464e; }
 .fixture-percent { color: var(--muted); white-space: nowrap; font: .8125rem var(--mono); }
 .fixture-level.is-lit .fixture-percent { color: var(--accent); }
 .fixture-meter { display: block; height: 3px; margin-top: 7px; border-radius: 3px; background: #334047; overflow: hidden; }
 .fixture-fill { display: block; width: 100%; height: 100%; transform: scaleX(0); transform-origin: left; background: var(--accent); }
-@media (max-width: 570px) {
-    .chase-controls, .chase-settings { align-items: stretch; }
-    .chase-settings, .transport { width: 100%; }
+@media (max-width: 790px) {
+    .chase-settings {
+        display: grid;
+        width: 100%;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .field select, #chasePattern, #chaseGroup { min-width: 0; width: 100%; }
+    #chaseBpm { flex: 1; min-width: 0; max-width: 76px; padding-inline: 2px; }
+    .transport { width: 100%; }
     #chaseBeat { text-align: left; }
 }
 @media (orientation: landscape) and (max-height: 580px) {
