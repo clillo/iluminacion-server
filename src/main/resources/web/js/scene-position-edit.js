@@ -3,21 +3,27 @@ const sceneId = urlParams.get('id');
 let sceneData = null;
 let fixtures = [];
 let selectedFixture = null;
-let isDragging = false;
-let dragOffset = { x: 0, y: 0 };
+let canvasDrag = null;
 
+const MAX_DMX = 65535;
+const CENTER_DMX = Math.floor(MAX_DMX / 2);
 const canvas = document.getElementById('positionCanvas');
 const ctx = canvas.getContext('2d');
-let currentIncrement = 1; // Incremento en coordenadas DMX (0-65535)
-let invertPan = false; // Estado de inversión de Pan
-let invertTilt = false; // Estado de inversión de Tilt
+const fineButton = document.getElementById('encoderFine');
+const centerFixtureButton = document.getElementById('centerFixture');
+const savePositionsButton = document.getElementById('savePositionsButton');
+const previewStatus = document.getElementById('positionPreviewStatus');
+const encoders = [
+    { coordinate: 'x', element: document.getElementById('panEncoder'), readout: document.getElementById('panEncoderValue') },
+    { coordinate: 'y', element: document.getElementById('tiltEncoder'), readout: document.getElementById('tiltEncoderValue') }
+];
+let currentIncrement = 1;
+let invertPan = false;
+let invertTilt = false;
+let fineAdjustment = false;
 
-// Ajustar tamaño del canvas
 function resizeCanvas() {
-    const wrapper = canvas.parentElement;
-    const maxSize = Math.min(800, wrapper.clientWidth - 40);
-    canvas.width = maxSize;
-    canvas.height = maxSize;
+    canvas.width = canvas.height = Math.max(1, canvas.clientWidth);
     drawCanvas();
 }
 
@@ -53,129 +59,140 @@ function toggleInvert(type) {
     }
 }
 
-let sendToArtNetTimeout = null;
+const pendingPositions = new Map();
+let previewTimer = null;
+let activePreview = null;
+let savingPositions = false;
 
-async function sendToArtNetRealTime(fixture) {
-    if (!fixture || !sceneId) return;
+function sendToArtNetRealTime(fixture) {
+    const { fixtureId, pan, panFine, tilt, tiltFine } = fixture;
+    pendingPositions.set(fixtureId, { fixtureId, pan, panFine, tilt, tiltFine });
+    schedulePositionPreview();
+}
 
-    // Debounce: cancelar envío anterior si existe
-    if (sendToArtNetTimeout) {
-        clearTimeout(sendToArtNetTimeout);
-    }
+function schedulePositionPreview() {
+    if (!sceneId || !pendingPositions.size || savingPositions || previewTimer !== null || activePreview) return;
+    // Limit network traffic while retaining the most recent position of each fixture.
+    previewTimer = setTimeout(async () => {
+        previewTimer = null;
+        const positions = [...pendingPositions.values()];
+        pendingPositions.clear();
+        activePreview = sendPositionPreviews(positions);
+        await activePreview;
+        activePreview = null;
+        schedulePositionPreview();
+    }, 50);
+}
 
-    // Enviar después de un pequeño delay para evitar saturar la red
-    sendToArtNetTimeout = setTimeout(async () => {
+async function sendPositionPreviews(positions) {
+    let failed = false;
+    for (const position of positions) {
         try {
             const response = await fetch(`/api/scenes/${sceneId}/send-point`, {
                 method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    fixtureId: fixture.fixtureId,
-                    pan: fixture.pan,
-                    panFine: fixture.panFine,
-                    tilt: fixture.tilt,
-                    tiltFine: fixture.tiltFine
-                })
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(position)
             });
-
-            if (!response.ok) {
-                console.warn('Error enviando a ArtNet:', await response.text());
-            }
+            if (!response.ok) throw new Error(await response.text());
         } catch (error) {
+            failed = true;
             console.error('Error enviando a ArtNet:', error);
         }
-    }, 50); // 50ms de debounce
+    }
+    previewStatus.hidden = !failed;
+    previewStatus.textContent = failed ? 'No se pudo enviar una posición a Art-Net.' : '';
 }
 
-function moveFixture(direction) {
-    if (!selectedFixture) {
-        alert('Por favor selecciona un fixture primero');
-        return;
+function hasCoordinate(value) {
+    return Number.isInteger(value) && value >= 0 && value <= MAX_DMX;
+}
+
+function clampDmx(value) {
+    return Math.max(0, Math.min(MAX_DMX, value));
+}
+
+function setFixturePosition(fixture, x, y) {
+    if (x === fixture.x && y === fixture.y) return false;
+    if (hasCoordinate(x)) {
+        const data = dmxToPanTilt(x);
+        fixture.x = x;
+        fixture.pan = data.coarse;
+        fixture.panFine = data.fine;
     }
-
-    if (selectedFixture.x === null || selectedFixture.x === undefined || 
-        selectedFixture.y === null || selectedFixture.y === undefined) {
-        alert('El fixture seleccionado no tiene coordenadas válidas');
-        return;
+    if (hasCoordinate(y)) {
+        const data = dmxToPanTilt(y);
+        fixture.y = y;
+        fixture.tilt = data.coarse;
+        fixture.tiltFine = data.fine;
     }
+    return true;
+}
 
-    // Obtener valores DMX actuales
-    let currentDmxX = selectedFixture.x;
-    let currentDmxY = selectedFixture.y;
-
-    // Calcular nueva posición según dirección (incremento en coordenadas DMX)
-    // Aplicar inversión si está activa
-    let actualDirection = direction;
-    if (direction === 'left' || direction === 'right') {
-        if (invertPan) {
-            actualDirection = direction === 'left' ? 'right' : 'left';
-        }
-    } else if (direction === 'up' || direction === 'down') {
-        if (invertTilt) {
-            actualDirection = direction === 'up' ? 'down' : 'up';
-        }
-    }
-
-    let newDmxX = currentDmxX;
-    let newDmxY = currentDmxY;
-
-    switch(actualDirection) {
-        case 'up':
-            newDmxY = Math.max(0, currentDmxY - currentIncrement);
-            break;
-        case 'down':
-            newDmxY = Math.min(MAX_DMX, currentDmxY + currentIncrement);
-            break;
-        case 'left':
-            newDmxX = Math.max(0, currentDmxX - currentIncrement);
-            break;
-        case 'right':
-            newDmxX = Math.min(MAX_DMX, currentDmxX + currentIncrement);
-            break;
-    }
-
-    // Usar los valores DMX directamente
-    const dmxX = newDmxX;
-    const dmxY = newDmxY;
-
-    // Actualizar valores del fixture
-    const panData = dmxToPanTilt(dmxX);
-    const tiltData = dmxToPanTilt(dmxY);
-
-    selectedFixture.pan = panData.coarse;
-    selectedFixture.panFine = panData.fine;
-    selectedFixture.tilt = tiltData.coarse;
-    selectedFixture.tiltFine = tiltData.fine;
-    selectedFixture.x = dmxX;
-    selectedFixture.y = dmxY;
-
-    drawCanvas();
-    renderTable(fixtures);
-    updateFixtureInfo(selectedFixture);
-
-    // Enviar a ArtNet en tiempo real
+function updateSelectedPosition(x, y) {
+    if (!selectedFixture || !setFixturePosition(selectedFixture, x, y)) return;
+    refreshPositions();
     sendToArtNetRealTime(selectedFixture);
 }
 
-function updateDpadButtons() {
-    const hasSelection = selectedFixture !== null;
-    document.getElementById('btnUp').disabled = !hasSelection;
-    document.getElementById('btnDown').disabled = !hasSelection;
-    document.getElementById('btnLeft').disabled = !hasSelection;
-    document.getElementById('btnRight').disabled = !hasSelection;
+function refreshPositions() {
+    drawCanvas();
+    renderTable(fixtures);
+    updateFixtureInfo(selectedFixture);
+    updatePositionControls();
+}
+
+function moveFixture(direction) {
+    if (!selectedFixture || !hasCoordinate(selectedFixture.x) || !hasCoordinate(selectedFixture.y)) return;
+
+    const { x, y } = selectedFixture;
+    const panStep = invertPan ? -currentIncrement : currentIncrement;
+    const tiltStep = invertTilt ? -currentIncrement : currentIncrement;
+    switch (direction) {
+        case 'up': updateSelectedPosition(x, clampDmx(y - tiltStep)); break;
+        case 'down': updateSelectedPosition(x, clampDmx(y + tiltStep)); break;
+        case 'left': updateSelectedPosition(clampDmx(x - panStep), y); break;
+        case 'right': updateSelectedPosition(clampDmx(x + panStep), y); break;
+    }
+}
+
+function updatePositionControls() {
+    const hasPan = hasCoordinate(selectedFixture?.x);
+    const hasTilt = hasCoordinate(selectedFixture?.y);
+    for (const id of ['btnUp', 'btnDown', 'btnLeft', 'btnRight']) {
+        document.getElementById(id).disabled = !hasPan || !hasTilt;
+    }
+    fineButton.disabled = centerFixtureButton.disabled = !hasPan && !hasTilt;
+
+    for (const { coordinate, element, readout } of encoders) {
+        const value = selectedFixture?.[coordinate];
+        const enabled = hasCoordinate(value);
+        element.tabIndex = enabled ? 0 : -1;
+        element.setAttribute('aria-disabled', String(!enabled));
+        element.style.setProperty('--encoder-rotation', enabled ? `${(value / MAX_DMX - .5) * 330}deg` : '0deg');
+        readout.textContent = enabled ? value : '—';
+        if (enabled) {
+            element.setAttribute('aria-valuenow', value);
+        } else {
+            element.removeAttribute('aria-valuenow');
+        }
+    }
+}
+
+function selectFixture(fixture) {
+    if (selectedFixture !== fixture) {
+        endCanvasDrag();
+        for (const encoder of encoders) encoder.endGesture();
+    }
+    selectedFixture = fixture;
+    updateFixtureInfo(fixture);
+    updatePositionControls();
+    updateRadioSelection();
+    drawCanvas();
 }
 
 function selectFixtureFromRadio(fixtureId) {
     const fixture = fixtures.find(f => f.fixtureId === fixtureId);
-    if (fixture) {
-        selectedFixture = fixture;
-        updateFixtureInfo(fixture);
-        updateDpadButtons();
-        updateRadioSelection();
-        drawCanvas();
-    }
+    if (fixture) selectFixture(fixture);
 }
 
 function updateRadioSelection() {
@@ -213,9 +230,6 @@ function renderFixtureRadioList() {
     updateRadioSelection();
 }
 
-// Rango de valores DMX: 0-65535 (pan*256 + panFine)
-const MAX_DMX = 65535;
-
 // Convertir coordenada DMX a posición en canvas
 function dmxToCanvas(dmxValue) {
     return (dmxValue / MAX_DMX) * canvas.width;
@@ -231,11 +245,6 @@ function dmxToPanTilt(dmxValue) {
     const coarse = Math.floor(dmxValue / 256);
     const fine = dmxValue % 256;
     return { coarse: coarse, fine: fine };
-}
-
-// Convertir pan/panFine o tilt/tiltFine a DMX
-function panTiltToDmx(coarse, fine) {
-    return coarse * 256 + fine;
 }
 
 function drawCanvas() {
@@ -323,75 +332,149 @@ function getFixtureAt(x, y) {
     return null;
 }
 
-// Eventos del canvas
-canvas.addEventListener('mousedown', (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+function canvasPoint(event) {
+    const bounds = canvas.getBoundingClientRect();
+    return {
+        x: (event.clientX - bounds.left) * canvas.width / bounds.width,
+        y: (event.clientY - bounds.top) * canvas.height / bounds.height
+    };
+}
 
+function endCanvasDrag() {
+    if (!canvasDrag) return;
+    const { id } = canvasDrag;
+    canvasDrag = null;
+    if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    canvas.style.cursor = 'crosshair';
+}
+
+canvas.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || canvasDrag) return;
+    const { x, y } = canvasPoint(event);
     const fixture = getFixtureAt(x, y);
-    if (fixture) {
-        selectedFixture = fixture;
-        isDragging = true;
-        dragOffset.x = x - dmxToCanvas(fixture.x);
-        dragOffset.y = y - dmxToCanvas(fixture.y);
-        canvas.style.cursor = 'grabbing';
-        updateFixtureInfo(fixture);
-        updateDpadButtons();
-        updateRadioSelection();
-        drawCanvas();
+    if (!fixture) return;
+
+    selectFixture(fixture);
+    canvas.setPointerCapture(event.pointerId);
+    canvasDrag = { id: event.pointerId, x: x - dmxToCanvas(fixture.x), y: y - dmxToCanvas(fixture.y) };
+    canvas.style.cursor = 'grabbing';
+});
+
+canvas.addEventListener('pointermove', event => {
+    const { x, y } = canvasPoint(event);
+    if (!canvasDrag) {
+        canvas.style.cursor = getFixtureAt(x, y) ? 'grab' : 'crosshair';
+    } else if (canvasDrag.id === event.pointerId) {
+        updateSelectedPosition(clampDmx(canvasToDmx(x - canvasDrag.x)), clampDmx(canvasToDmx(y - canvasDrag.y)));
     }
 });
 
-canvas.addEventListener('mousemove', (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(eventName, event => {
+        if (canvasDrag?.id === event.pointerId) endCanvasDrag();
+    });
+}
 
-    if (isDragging && selectedFixture) {
-        // Calcular nueva posición
-        const newX = Math.max(0, Math.min(canvas.width, x - dragOffset.x));
-        const newY = Math.max(0, Math.min(canvas.height, y - dragOffset.y));
+function encoderAngle(element, event) {
+    const bounds = element.getBoundingClientRect();
+    const x = event.clientX - bounds.left - bounds.width / 2;
+    const y = event.clientY - bounds.top - bounds.height / 2;
+    if (Math.hypot(x, y) < bounds.width * .1) return null;
+    return Math.atan2(y, x) * 180 / Math.PI;
+}
 
-        // Convertir a valores DMX
-        const dmxX = canvasToDmx(newX);
-        const dmxY = canvasToDmx(newY);
+function bindEncoder(encoder) {
+    const { coordinate, element } = encoder;
+    let gesture = null;
 
-        // Actualizar valores del fixture
-        const panData = dmxToPanTilt(dmxX);
-        const tiltData = dmxToPanTilt(dmxY);
-
-        selectedFixture.pan = panData.coarse;
-        selectedFixture.panFine = panData.fine;
-        selectedFixture.tilt = tiltData.coarse;
-        selectedFixture.tiltFine = tiltData.fine;
-        selectedFixture.x = dmxX;
-        selectedFixture.y = dmxY;
-
-        drawCanvas();
-        renderTable(fixtures);
-        updateFixtureInfo(selectedFixture);
-
-        // Enviar a ArtNet en tiempo real mientras se arrastra
-        sendToArtNetRealTime(selectedFixture);
-    } else {
-        const fixture = getFixtureAt(x, y);
-        canvas.style.cursor = fixture ? 'grab' : 'crosshair';
+    function changeCoordinate(value) {
+        const { x, y } = selectedFixture;
+        const next = Math.round(clampDmx(value));
+        if (coordinate === 'x') updateSelectedPosition(next, y);
+        else updateSelectedPosition(x, next);
     }
+
+    function direction() {
+        return (coordinate === 'x' ? invertPan : invertTilt) ? -1 : 1;
+    }
+
+    encoder.endGesture = () => {
+        if (!gesture) return;
+        const { id } = gesture;
+        gesture = null;
+        if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
+        element.removeAttribute('data-rotating');
+    };
+
+    element.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || gesture || !hasCoordinate(selectedFixture?.[coordinate])) return;
+        element.setPointerCapture(event.pointerId);
+        gesture = { id: event.pointerId, angle: encoderAngle(element, event), remainder: 0 };
+        element.setAttribute('data-rotating', '');
+    });
+
+    element.addEventListener('pointermove', event => {
+        if (gesture?.id !== event.pointerId) return;
+        const angle = encoderAngle(element, event);
+        const previousAngle = gesture.angle;
+        gesture.angle = angle;
+        if (angle === null || previousAngle === null) return;
+
+        // Use the shortest angular difference across the -180° / 180° boundary.
+        const delta = ((angle - previousAngle + 540) % 360) - 180;
+        const countsPerTurn = (MAX_DMX + 1) / (fineAdjustment ? 10 : 1);
+        const next = clampDmx(selectedFixture[coordinate] + gesture.remainder +
+            delta * countsPerTurn * direction() / 360);
+        gesture.remainder = next - Math.round(next);
+        changeCoordinate(next);
+    });
+
+    for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        element.addEventListener(eventName, event => {
+            if (gesture?.id === event.pointerId) encoder.endGesture();
+        });
+    }
+
+    element.addEventListener('keydown', event => {
+        const value = selectedFixture?.[coordinate];
+        if (!hasCoordinate(value)) return;
+        const step = (fineAdjustment ? Math.max(1, Math.round(currentIncrement / 10)) : currentIncrement) * direction();
+        let next;
+        switch (event.key) {
+            case 'ArrowUp':
+            case 'ArrowRight': next = value + step; break;
+            case 'ArrowDown':
+            case 'ArrowLeft': next = value - step; break;
+            case 'Home': next = 0; break;
+            case 'End': next = MAX_DMX; break;
+            default: return;
+        }
+        event.preventDefault();
+        changeCoordinate(next);
+    });
+}
+
+for (const encoder of encoders) bindEncoder(encoder);
+
+fineButton.addEventListener('click', () => {
+    fineAdjustment = !fineAdjustment;
+    fineButton.setAttribute('aria-pressed', String(fineAdjustment));
 });
 
-canvas.addEventListener('mouseup', () => {
-    isDragging = false;
-    canvas.style.cursor = 'crosshair';
-});
-
-canvas.addEventListener('mouseleave', () => {
-    isDragging = false;
-    canvas.style.cursor = 'crosshair';
+centerFixtureButton.addEventListener('click', () => {
+    if (!selectedFixture) return;
+    for (const encoder of encoders) encoder.endGesture();
+    endCanvasDrag();
+    const { x, y } = selectedFixture;
+    updateSelectedPosition(hasCoordinate(x) ? CENTER_DMX : x, hasCoordinate(y) ? CENTER_DMX : y);
 });
 
 function updateFixtureInfo(fixture) {
-    if (!fixture) return;
+    if (!fixture) {
+        document.getElementById('selectedFixtureInfo').innerHTML =
+            '<div class="info-item"><p>Selecciona un fixture de la lista o del editor gráfico para ver sus detalles.</p></div>';
+        return;
+    }
 
     const pan = fixture.pan !== null && fixture.pan !== undefined ? fixture.pan : '-';
     const panFine = fixture.panFine !== null && fixture.panFine !== undefined ? fixture.panFine : '-';
@@ -417,43 +500,43 @@ function updateFixtureInfo(fixture) {
 }
 
 function resetView() {
-    selectedFixture = null;
-    updateDpadButtons();
-    updateRadioSelection();
-    drawCanvas();
-    document.getElementById('selectedFixtureInfo').innerHTML = 
-        '<div class="info-item"><p>Selecciona un fixture en el canvas para ver sus detalles</p></div>';
+    selectFixture(null);
 }
 
 function centerAll() {
-    const centerDmx = Math.floor(MAX_DMX / 2);
-    fixtures.forEach(fixture => {
-        const panData = dmxToPanTilt(centerDmx);
-        const tiltData = dmxToPanTilt(centerDmx);
-        fixture.pan = panData.coarse;
-        fixture.panFine = panData.fine;
-        fixture.tilt = tiltData.coarse;
-        fixture.tiltFine = tiltData.fine;
-        fixture.x = centerDmx;
-        fixture.y = centerDmx;
-    });
-    drawCanvas();
-    renderTable(fixtures);
+    for (const encoder of encoders) encoder.endGesture();
+    endCanvasDrag();
+    for (const fixture of fixtures) {
+        const { x, y } = fixture;
+        setFixturePosition(fixture, hasCoordinate(x) ? CENTER_DMX : x, hasCoordinate(y) ? CENTER_DMX : y);
+    }
+    refreshPositions();
 }
 
 async function savePositions() {
+    if (savingPositions || !fixtures.length) return;
+    savingPositions = true;
+    savePositionsButton.disabled = true;
+    const body = JSON.stringify({ fixtures });
+    // Save sends the same coordinates to Art-Net. Drain older requests first so they cannot overwrite them.
+    clearTimeout(previewTimer);
+    previewTimer = null;
+    const queuedBeforeSave = new Map(pendingPositions);
+    pendingPositions.clear();
+    let saved = false;
     try {
+        await activePreview;
         const response = await fetch(`/api/scenes/${sceneId}/update-positions`, {
             method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ fixtures: fixtures })
+            headers: { 'Content-Type': 'application/json' },
+            body
         });
-
         const result = await response.json();
 
         if (response.ok) {
+            saved = true;
+            previewStatus.hidden = true;
+            previewStatus.textContent = '';
             alert('Posiciones guardadas correctamente');
         } else {
             alert('Error: ' + (result.error || 'Error desconocido'));
@@ -461,6 +544,15 @@ async function savePositions() {
     } catch (error) {
         console.error('Error guardando posiciones:', error);
         alert('Error al guardar las posiciones');
+    } finally {
+        if (!saved) {
+            for (const [fixtureId, position] of queuedBeforeSave) {
+                if (!pendingPositions.has(fixtureId)) pendingPositions.set(fixtureId, position);
+            }
+        }
+        savingPositions = false;
+        savePositionsButton.disabled = false;
+        schedulePositionPreview();
     }
 }
 
@@ -490,7 +582,7 @@ async function loadSceneData() {
             renderTable(fixtures);
             renderFixtureRadioList();
             resizeCanvas();
-            updateDpadButtons();
+            updatePositionControls();
             drawCanvas();
         } else {
             document.getElementById('tableBody').innerHTML = 

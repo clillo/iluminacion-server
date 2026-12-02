@@ -170,9 +170,8 @@ public class QLCScene extends QLCFunction{
                     if (c == null) {
                         c = createColorEntry(0, 0, 0, 0);
                     }
-                    // Canal base para LED: 21 + 4 * led
-                    // Canales relativos: base+0=R, base+1=G, base+2=B, base+3=W
-                    int baseChannel = 21 + 4 * led;
+                    // Canales relativos LED: base+0=R, base+1=G, base+2=B, base+3=W
+                    int baseChannel = cl.clillo.lighting.fixture.qlc.BeeEyeChannels.ledBase(led);
                     qlcPointList.add(QLCPoint.buildRawPoint(fixture, baseChannel + 0, c.getR()));
                     qlcPointList.add(QLCPoint.buildRawPoint(fixture, baseChannel + 1, c.getG()));
                     qlcPointList.add(QLCPoint.buildRawPoint(fixture, baseChannel + 2, c.getB()));

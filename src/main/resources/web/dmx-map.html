@@ -3,54 +3,124 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mapa DMX - Canales Utilizados</title>
+    <title>Mapa DMX - Canales y solapamientos</title>
     <link rel="stylesheet" href="/css/dmx-map.css">
 </head>
 <body>
     <div class="container">
         <a href="/" class="back-btn-dmx">← Volver</a>
-        <h1>🗺️ Mapa DMX</h1>
-        <p class="subtitle">Visualización de canales utilizados en cada universo DMX</p>
-        
+        <h1>Mapa DMX</h1>
+        <p class="subtitle">Patch por universo, rangos de fixtures y detección de solapamientos</p>
+
+        <div id="overlapBanner" class="overlap-banner hidden" role="alert"></div>
+
         <div class="controls">
             <div class="filter-group">
-                <label for="searchInput">Buscar Fixture:</label>
-                <input type="text" id="searchInput" placeholder="Nombre del fixture...">
+                <label for="searchInput">Buscar:</label>
+                <input type="text" id="searchInput" placeholder="Fixture, modelo o canal...">
             </div>
-            <button class="export-btn" onclick="exportToCSV()">📥 Exportar CSV</button>
+            <div class="filter-group view-modes" id="viewModes">
+                <button type="button" class="mode-btn active" data-mode="all">Todos</button>
+                <button type="button" class="mode-btn" data-mode="used">Ocupados</button>
+                <button type="button" class="mode-btn" data-mode="overlaps">Solo solapes</button>
+            </div>
+            <button class="export-btn" onclick="exportToCSV()">Exportar CSV</button>
         </div>
-        
+
         <div class="stats">
             <div class="stat-card">
-                <div class="stat-label">Total Canales</div>
+                <div class="stat-label">Canales usados</div>
                 <div class="stat-value" id="totalChannels">0</div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">Total Fixtures</div>
+                <div class="stat-label">Fixtures activos</div>
                 <div class="stat-value" id="totalFixtures">0</div>
             </div>
             <div class="stat-card">
                 <div class="stat-label">Universos</div>
                 <div class="stat-value" id="totalUniverses">0</div>
             </div>
+            <div class="stat-card stat-card-danger">
+                <div class="stat-label">Canales en solape</div>
+                <div class="stat-value" id="totalOverlaps">0</div>
+            </div>
+            <div class="stat-card stat-card-danger">
+                <div class="stat-label">Fixtures en conflicto</div>
+                <div class="stat-value" id="totalOverlapFixtures">0</div>
+            </div>
         </div>
-        
-        <div class="table-container">
-            <table id="dmxTable">
-                <thead id="tableHead">
-                    <tr>
-                        <th>Canal</th>
-                    </tr>
-                </thead>
-                <tbody id="tableBody">
-                    <tr>
-                        <td colspan="10" class="loading">Cargando datos...</td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
+
+        <section class="section">
+            <h2>Vista de patch por universo</h2>
+            <p class="section-hint">Cada barra es un fixture (dirección inicio–fin). Rojo = solapa con otro. Arrástrala para cambiar el canal de inicio; al soltar se guarda.</p>
+            <div id="patchStrips" class="patch-strips">
+                <div class="loading">Cargando...</div>
+            </div>
+        </section>
+
+        <section class="section">
+            <h2>Listado de fixtures</h2>
+            <p class="section-hint">Canal de inicio por fixture (ordenado por universo y dirección). Puedes editar el canal y guardar.</p>
+            <div class="filter-group fixture-type-filter">
+                <label for="fixtureTypeFilter">Tipo:</label>
+                <select id="fixtureTypeFilter">
+                    <option value="">Todos los tipos</option>
+                </select>
+            </div>
+            <div class="table-container fixture-list-container">
+                <table id="fixtureListTable">
+                    <thead>
+                        <tr>
+                            <th>U</th>
+                            <th>Fixture</th>
+                            <th>Modelo</th>
+                            <th>Inicio</th>
+                            <th>Fin</th>
+                            <th>Canales</th>
+                            <th>Estado</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="fixtureListBody">
+                        <tr>
+                            <td colspan="8" class="loading">Cargando...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="section">
+            <h2>Fixtures en conflicto</h2>
+            <div id="overlapList" class="overlap-list">
+                <div class="empty-inline">Sin solapamientos</div>
+            </div>
+        </section>
+
+        <section class="section">
+            <h2>Tabla de canales</h2>
+            <div class="legend">
+                <span class="legend-item"><span class="swatch swatch-ok"></span> Ocupado</span>
+                <span class="legend-item"><span class="swatch swatch-overlap"></span> Solapamiento</span>
+                <span class="legend-item"><span class="swatch swatch-empty"></span> Libre</span>
+            </div>
+            <div class="table-container">
+                <table id="dmxTable">
+                    <thead id="tableHead">
+                        <tr>
+                            <th>Canal</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody">
+                        <tr>
+                            <td colspan="10" class="loading">Cargando datos...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
     </div>
-    
+
     <script src="/js/dmx-map.js"></script>
 </body>
 </html>

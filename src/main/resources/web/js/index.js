@@ -439,8 +439,10 @@ function updateButtonState(id, isActive) {
 async function blackout() {
     try {
         await fetch(API_BASE + '/beeeye/blackout', { method: 'POST' });
-        // Recargar estado
         await loadShows();
+        if (!document.getElementById('beeeyeSection').classList.contains('hidden')) {
+            await loadBeeEyeStatus();
+        }
     } catch (error) {
         console.error('Error executing blackout:', error);
     }

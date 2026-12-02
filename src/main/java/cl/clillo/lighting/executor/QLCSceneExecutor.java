@@ -50,7 +50,7 @@ public class QLCSceneExecutor extends AbstractExecutor {
                 }
                 for (LedPoint lp : scene.getLedPoints()) {
                     int ledIndex = Math.max(0, lp.getId());
-                    int base = 21 + ledIndex * 4; // R,G,B,W relativos al fixture
+                    int base = cl.clillo.lighting.fixture.qlc.BeeEyeChannels.ledBase(ledIndex);
                     int chR = fixture.getDMXChannel(base + 0);
                     int chG = fixture.getDMXChannel(base + 1);
                     int chB = fixture.getDMXChannel(base + 2);

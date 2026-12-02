@@ -125,7 +125,8 @@ fixtureTypes:
     model: "Moving Head Bee Eye"
     type: "Moving Head"
     robotic: false
-    channelCount: 40
+    # 21 control + 7 LEDs RGBW (debe coincidir con la lista channels; el runtime usa channels.size())
+    channelCount: 49
     channels:
       - "pan"
       - "pan fine"

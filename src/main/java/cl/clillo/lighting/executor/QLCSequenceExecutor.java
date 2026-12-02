@@ -90,7 +90,7 @@ public class QLCSequenceExecutor extends AbstractExecutor {
             }
 
             // Generar puntos RGBW para este LED
-            int baseChannel = 21 + 4 * ledIndex;
+            int baseChannel = cl.clillo.lighting.fixture.qlc.BeeEyeChannels.ledBase(ledIndex);
             List<QLCPoint> randomPoints = List.of(
                     QLCPoint.buildRawPoint(fixture, baseChannel + 0, color.getR()),
                     QLCPoint.buildRawPoint(fixture, baseChannel + 1, color.getG()),

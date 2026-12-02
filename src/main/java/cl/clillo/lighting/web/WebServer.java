@@ -429,7 +429,7 @@ public class WebServer {
                         if (fixture != null) {
                             for (cl.clillo.lighting.model.LedPoint lp : scene.getLedPoints()) {
                                 int ledIndex = Math.max(0, lp.getId());
-                                int base = 21 + ledIndex * 4;
+                                int base = cl.clillo.lighting.fixture.qlc.BeeEyeChannels.ledBase(ledIndex);
                                 int chR = fixture.getDMXChannel(base + 0);
                                 int chG = fixture.getDMXChannel(base + 1);
                                 int chB = fixture.getDMXChannel(base + 2);
@@ -535,7 +535,7 @@ public class WebServer {
                         if (fixture != null) {
                             for (cl.clillo.lighting.model.LedPoint lp : scene.getLedPoints()) {
                                 int ledIndex = Math.max(0, lp.getId());
-                                int base = 21 + ledIndex * 4;
+                                int base = cl.clillo.lighting.fixture.qlc.BeeEyeChannels.ledBase(ledIndex);
                                 int chR = fixture.getDMXChannel(base + 0);
                                 int chG = fixture.getDMXChannel(base + 1);
                                 int chB = fixture.getDMXChannel(base + 2);
@@ -620,6 +620,7 @@ public class WebServer {
                 // Recargar fixtures en ShowCollection para aplicar cambios
                 try {
                     ShowCollection.getInstance().reloadFixtures();
+                    beeEyeStateManager.reloadFromConfig();
                     log.info("Fixtures recargados después de actualizar fixture ID: {}", id);
                 } catch (Exception e) {
                     log.warn("No se pudieron recargar los fixtures automáticamente: {}", e.getMessage());
@@ -690,19 +691,98 @@ public class WebServer {
 
         private void handleBeeEyeBlackout(HttpServletRequest req, HttpServletResponse resp) throws IOException {
             ShowCollection collection = ShowCollection.getInstance();
-            
-            // Apagar todos los BeeEye
+            Dmx dmx = Dmx.getInstance();
+            int stoppedShows = 0;
+            int zeroedChannels = 0;
+
+            // 1) Detener shows BeeEye (si no, el scheduler vuelve a escribir DMX)
             for (Show show : collection.getShowList()) {
-                QLCFunction function = show.getFunction();
-                if (function == null) continue;
-                
-                String path = function.getPath();
-                if (path != null && path.contains("Bee Eye")) {
-                    show.setExecuting(false);
+                if (!isBeeEyeRelatedShow(show)) {
+                    continue;
+                }
+                show.setExecuting(false);
+                if (show.getStepExecutor() != null && show.getStepExecutor().isExecuting()) {
+                    show.getStepExecutor().stop();
+                }
+                stoppedShows++;
+            }
+
+            // 2) Enviar 0 a todos los canales no-movimiento de cada BeeEye
+            //    (dimmer, LEDs, rotate/prisma, kinetic, strobe, etc.)
+            java.util.Set<Integer> beeEyeIds = beeEyeFixtureIds();
+            for (Integer fixtureId : beeEyeIds) {
+                QLCFixture fixture = collection.getFixture(fixtureId);
+                if (fixture == null || !fixture.isActive()) {
+                    continue;
+                }
+                for (QLCPoint point : fixture.getBlackoutPointList()) {
+                    dmx.send(fixture.getUniverse(), point.getDmxChannel(), 0);
+                    zeroedChannels++;
+                }
+                if (fixture.getFixtureModel() != null && fixture.getFixtureModel().getChannels() != null) {
+                    String[] channels = fixture.getFixtureModel().getChannels();
+                    for (int i = 0; i < channels.length; i++) {
+                        QLCFixture.ChannelType type = fixture.getChannel(i);
+                        if (type != null && type.isMovement()) {
+                            continue;
+                        }
+                        dmx.send(fixture.getUniverse(), fixture.getDMXChannel(i), 0);
+                    }
                 }
             }
-            
-            sendJsonResponse(resp, Map.of("status", "ok", "message", "BeeEye blackout executed"));
+
+            // 3) Refrescar estado visual del panel
+            beeEyeStateManager.reloadFromConfig();
+
+            log.info("BeeEye blackout: {} shows stopped, {} blackout points zeroed, fixtures {}",
+                    stoppedShows, zeroedChannels, beeEyeIds);
+            sendJsonResponse(resp, Map.of(
+                    "status", "ok",
+                    "message", "BeeEye blackout executed",
+                    "stoppedShows", stoppedShows,
+                    "zeroedChannels", zeroedChannels,
+                    "fixtures", beeEyeIds
+            ));
+        }
+
+        private static boolean isBeeEyeRelatedShow(final Show show) {
+            if (show == null) {
+                return false;
+            }
+            String name = show.getName();
+            if (name != null) {
+                String lower = name.toLowerCase();
+                if (lower.contains("beeeye") || lower.contains("bee eye")) {
+                    return true;
+                }
+            }
+            QLCFunction function = show.getFunction();
+            if (function == null) {
+                return false;
+            }
+            String path = function.getPath();
+            return path != null && path.toLowerCase().contains("bee eye");
+        }
+
+        private static java.util.Set<Integer> beeEyeFixtureIds() {
+            java.util.Set<Integer> ids = new java.util.HashSet<>();
+            FixturesConfig config = FixturesConfigService.getInstance().getConfig();
+            if (config == null || config.getFixtures() == null) {
+                return ids;
+            }
+            for (FixtureConfig fixtureConfig : config.getFixtures()) {
+                if (!fixtureConfig.isActivo()) {
+                    continue;
+                }
+                String model = fixtureConfig.getModel();
+                String name = fixtureConfig.getName();
+                boolean beeEye = (model != null && model.toLowerCase().contains("bee eye"))
+                        || (name != null && name.toLowerCase().contains("beeeye"));
+                if (beeEye) {
+                    ids.add(fixtureConfig.getId());
+                }
+            }
+            return ids;
         }
 
         private void handleGetBeeEyeStatus(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -711,10 +791,7 @@ public class WebServer {
         }
 
         private void handleGetDmxMap(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-            DmxMapService dmxMapService = DmxMapService.getInstance();
-            List<DmxMapService.DmxChannelEntry> map = dmxMapService.generateDmxMap();
-            Map<Integer, Map<Integer, DmxMapService.DmxChannelEntry>> fullMap = dmxMapService.generateFullDmxMap();
-            sendJsonResponse(resp, Map.of("dmxMap", map, "fullDmxMap", fullMap));
+            sendJsonResponse(resp, DmxMapService.getInstance().buildApiPayload());
         }
 
         private void handleGetNetworkInterfaces(HttpServletRequest req, HttpServletResponse resp) throws IOException {

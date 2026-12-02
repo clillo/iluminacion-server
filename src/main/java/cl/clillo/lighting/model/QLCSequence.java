@@ -329,8 +329,7 @@ public class QLCSequence extends QLCFunction implements Sequenceable{
                         
                         // Si es random, no generar el punto ahora (se generará en el ejecutor)
                         if (!isRandom) {
-                            // Canal base para LED: 21 + 4 * led
-                            int baseChannel = 21 + 4 * led;
+                            int baseChannel = cl.clillo.lighting.fixture.qlc.BeeEyeChannels.ledBase(led);
                             stepPoints.add(QLCPoint.buildRawPoint(fixture, baseChannel + 0, c.getR()));
                             stepPoints.add(QLCPoint.buildRawPoint(fixture, baseChannel + 1, c.getG()));
                             stepPoints.add(QLCPoint.buildRawPoint(fixture, baseChannel + 2, c.getB()));
@@ -348,7 +347,7 @@ public class QLCSequence extends QLCFunction implements Sequenceable{
                             if (fixture != null) {
                                 // Apagar todos los LEDs de este fixture
                                 for (int led = 0; led < ledCount; led++) {
-                                    int baseChannel = 21 + 4 * led;
+                                    int baseChannel = cl.clillo.lighting.fixture.qlc.BeeEyeChannels.ledBase(led);
                                     stepPoints.add(QLCPoint.buildRawPoint(fixture, baseChannel + 0, 0));
                                     stepPoints.add(QLCPoint.buildRawPoint(fixture, baseChannel + 1, 0));
                                     stepPoints.add(QLCPoint.buildRawPoint(fixture, baseChannel + 2, 0));
