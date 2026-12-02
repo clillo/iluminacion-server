@@ -3,28 +3,33 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mapa DMX - Canales y solapamientos</title>
-    <link rel="stylesheet" href="/css/dmx-map.css">
+    <meta name="theme-color" content="#101418">
+    <title>Mapa DMX</title>
+    <link rel="stylesheet" href="/css/config-theme.css?v=1">
+    <link rel="stylesheet" href="/css/dmx-map.css?v=2">
 </head>
 <body>
-    <div class="container">
-        <a href="/" class="back-btn-dmx">← Volver</a>
-        <h1>Mapa DMX</h1>
-        <p class="subtitle">Patch por universo, rangos de fixtures y detección de solapamientos</p>
+    <main class="container">
+        <header class="page-header">
+            <div>
+                <a href="/" class="back-btn">Volver al inicio</a>
+                <h1>Mapa DMX</h1>
+            </div>
+            <button type="button" class="control-btn primary" onclick="exportToCSV()">Exportar CSV</button>
+        </header>
 
         <div id="overlapBanner" class="overlap-banner hidden" role="alert"></div>
 
-        <div class="controls">
+        <div class="controls panel">
             <div class="filter-group">
-                <label for="searchInput">Buscar:</label>
-                <input type="text" id="searchInput" placeholder="Fixture, modelo o canal...">
+                <label for="searchInput">Buscar</label>
+                <input type="search" id="searchInput" placeholder="Fixture, modelo o canal">
             </div>
-            <div class="filter-group view-modes" id="viewModes">
-                <button type="button" class="mode-btn active" data-mode="all">Todos</button>
-                <button type="button" class="mode-btn" data-mode="used">Ocupados</button>
-                <button type="button" class="mode-btn" data-mode="overlaps">Solo solapes</button>
+            <div class="filter-group view-modes" id="viewModes" role="group" aria-label="Canales de la tabla">
+                <button type="button" class="control-btn mode-btn active" data-mode="all" aria-pressed="true">Todos</button>
+                <button type="button" class="control-btn mode-btn" data-mode="used" aria-pressed="false">Ocupados</button>
+                <button type="button" class="control-btn mode-btn" data-mode="overlaps" aria-pressed="false">Solo solapes</button>
             </div>
-            <button class="export-btn" onclick="exportToCSV()">Exportar CSV</button>
         </div>
 
         <div class="stats">
@@ -50,28 +55,30 @@
             </div>
         </div>
 
-        <section class="section">
-            <h2>Vista de patch por universo</h2>
-            <p class="section-hint">Cada barra es un fixture (dirección inicio–fin). Rojo = solapa con otro. Arrástrala para cambiar el canal de inicio; al soltar se guarda.</p>
+        <section class="section panel">
+            <h2>Patch por universo</h2>
+            <p class="section-hint">Arrastra un fixture para cambiar su canal de inicio. Al soltarlo se guarda la dirección. Las barras rojas indican solapamientos.</p>
             <div id="patchStrips" class="patch-strips">
                 <div class="loading">Cargando...</div>
             </div>
         </section>
 
-        <section class="section">
-            <h2>Listado de fixtures</h2>
-            <p class="section-hint">Canal de inicio por fixture (ordenado por universo y dirección). Puedes editar el canal y guardar.</p>
+        <section class="section panel">
+            <h2>Fixtures</h2>
+            <p class="section-hint">Edita el canal de inicio de un fixture y pulsa Guardar.</p>
             <div class="filter-group fixture-type-filter">
-                <label for="fixtureTypeFilter">Tipo:</label>
-                <select id="fixtureTypeFilter">
-                    <option value="">Todos los tipos</option>
-                </select>
+                <label for="fixtureTypeFilter">Tipo</label>
+                <div class="select-wrap">
+                    <select id="fixtureTypeFilter">
+                        <option value="">Todos los tipos</option>
+                    </select>
+                </div>
             </div>
-            <div class="table-container fixture-list-container">
+            <div class="table-container fixture-list-container" role="region" aria-label="Listado de fixtures DMX" tabindex="0">
                 <table id="fixtureListTable">
                     <thead>
                         <tr>
-                            <th>U</th>
+                            <th>Univ.</th>
                             <th>Fixture</th>
                             <th>Modelo</th>
                             <th>Inicio</th>
@@ -90,21 +97,21 @@
             </div>
         </section>
 
-        <section class="section">
+        <section class="section panel">
             <h2>Fixtures en conflicto</h2>
             <div id="overlapList" class="overlap-list">
                 <div class="empty-inline">Sin solapamientos</div>
             </div>
         </section>
 
-        <section class="section">
+        <section class="section panel">
             <h2>Tabla de canales</h2>
             <div class="legend">
                 <span class="legend-item"><span class="swatch swatch-ok"></span> Ocupado</span>
                 <span class="legend-item"><span class="swatch swatch-overlap"></span> Solapamiento</span>
                 <span class="legend-item"><span class="swatch swatch-empty"></span> Libre</span>
             </div>
-            <div class="table-container">
+            <div class="table-container" role="region" aria-label="Tabla de canales DMX" tabindex="0">
                 <table id="dmxTable">
                     <thead id="tableHead">
                         <tr>
@@ -119,8 +126,8 @@
                 </table>
             </div>
         </section>
-    </div>
+    </main>
 
-    <script src="/js/dmx-map.js"></script>
+    <script src="/js/dmx-map.js?v=2"></script>
 </body>
 </html>

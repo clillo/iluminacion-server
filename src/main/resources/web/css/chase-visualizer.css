@@ -1,0 +1,79 @@
+.preview-label { padding-bottom: 4px; color: var(--muted); font-size: .875rem; }
+.chase-controls, .chase-settings, .transport, .stage-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 22px;
+    align-items: flex-end;
+    justify-content: space-between;
+}
+.chase-controls { margin-bottom: 14px; }
+.chase-settings { justify-content: flex-start; }
+.field { min-width: 0; }
+.field label { display: block; margin-bottom: 6px; color: var(--muted); font-size: .875rem; }
+.field select { width: clamp(180px, 25vw, 290px); }
+.bpm-controls { display: flex; gap: 5px; }
+.bpm-controls button { min-width: 44px; font-size: 1.125rem; }
+#chaseBpm { width: 76px; text-align: center; font: 600 1rem var(--mono); appearance: textfield; }
+#chaseBpm::-webkit-inner-spin-button, #chaseBpm::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.transport { align-items: center; }
+#chaseStatus { color: var(--muted); font-size: .875rem; }
+.transport:has([aria-pressed="true"]) #chaseStatus { color: var(--accent); }
+.auto-button { min-width: 88px; }
+.auto-button[aria-pressed="true"] {
+    color: #192311;
+    background: var(--accent);
+    border-color: var(--accent);
+}
+.auto-button::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    margin-right: 7px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.stage-header { margin-bottom: 13px; }
+.stage-hint { margin-top: 5px; color: var(--muted); font-size: .875rem; }
+.beat-display { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; color: var(--blue); font-size: .875rem; }
+#chaseBeat { min-width: 76px; text-align: right; font: 600 .875rem var(--mono); }
+.stage-screen { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: #12191f; }
+#chaseStage { display: block; width: 100%; height: clamp(220px, 41vw, 440px); }
+.beat-track { height: 3px; background: #2b373b; }
+#beatProgress {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--accent);
+    transform: scaleX(0);
+    transform-origin: left;
+}
+.fixture-levels {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+    gap: 6px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.fixture-level {
+    min-width: 0;
+    padding: 8px 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+.fixture-level.is-lit { border-color: #617749; }
+.fixture-metadata { display: flex; justify-content: space-between; gap: 5px; font-size: .8125rem; }
+.fixture-name { min-width: 0; overflow-wrap: anywhere; }
+.fixture-percent { color: var(--muted); white-space: nowrap; font: .8125rem var(--mono); }
+.fixture-level.is-lit .fixture-percent { color: var(--accent); }
+.fixture-meter { display: block; height: 3px; margin-top: 7px; border-radius: 3px; background: #334047; overflow: hidden; }
+.fixture-fill { display: block; width: 100%; height: 100%; transform: scaleX(0); transform-origin: left; background: var(--accent); }
+@media (max-width: 570px) {
+    .chase-controls, .chase-settings { align-items: stretch; }
+    .chase-settings, .transport { width: 100%; }
+    #chaseBeat { text-align: left; }
+}
+@media (orientation: landscape) and (max-height: 580px) {
+    #chaseStage { height: clamp(195px, 45vh, 260px); }
+}

@@ -3,31 +3,51 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Configuración de Red - ArtNet</title>
-    <link rel="stylesheet" href="/css/network-config.css">
+    <meta name="theme-color" content="#101418">
+    <title>Configuración de red · Art-Net</title>
+    <link rel="stylesheet" href="/css/config-theme.css?v=1">
+    <link rel="stylesheet" href="/css/network-config.css?v=2">
 </head>
 <body>
-    <div class="container">
-        <a href="/" class="back-btn">← Volver</a>
-        <h1>⚙️ Configuración de Red</h1>
-        <p class="subtitle">Configuración de interfaces de red para ArtNet</p>
-        
-        <div class="current-config" id="currentConfig">
-            <strong>IP ArtNet actual:</strong> <span id="currentArtNetIp">Cargando...</span>
-        </div>
-        <div id="saveMessage" style="display: none; padding: 10px; margin-bottom: 20px; border-radius: 6px; background: #d4edda; color: #155724; border: 1px solid #c3e6cb;"></div>
-        
-        <div class="section">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                <h2 class="section-title">Interfaces de Red Cableadas</h2>
-                <button class="refresh-btn" onclick="loadInterfaces()">🔄 Actualizar</button>
+    <main class="container">
+        <header class="page-header">
+            <div>
+                <a href="/" class="back-btn">Volver al inicio</a>
+                <h1>Configuración de red</h1>
             </div>
+            <button type="button" class="control-btn" id="refreshInterfaces">Actualizar</button>
+        </header>
+
+        <section class="current-config panel" aria-labelledby="currentTitle">
+            <h2 id="currentTitle">IP actual de Art-Net</h2>
+            <p id="currentArtNetIp" role="status">Cargando…</p>
+        </section>
+        <p id="saveMessage" class="network-message" role="status" hidden></p>
+
+        <section class="panel" aria-labelledby="interfacesTitle">
+            <h2 id="interfacesTitle">Interfaces de red cableadas</h2>
             <div id="interfacesList">
-                <div class="loading">Cargando interfaces de red...</div>
+                <p class="loading">Cargando interfaces…</p>
             </div>
-        </div>
-    </div>
-    
-    <script src="/js/network-config.js"></script>
+        </section>
+    </main>
+
+    <template id="interfaceTemplate">
+        <article class="interface-card">
+            <header class="interface-header">
+                <h3 class="interface-name"></h3>
+                <span class="interface-state"></span>
+            </header>
+            <p class="interface-ip"></p>
+            <dl class="interface-details">
+                <div><dt>Interfaz</dt><dd class="interface-device"></dd></div>
+                <div class="mask-field"><dt>Máscara</dt><dd class="interface-mask"></dd></div>
+                <div class="mac-field"><dt>MAC</dt><dd class="interface-mac"></dd></div>
+            </dl>
+            <button type="button" class="control-btn select-btn">Usar para Art-Net</button>
+        </article>
+    </template>
+
+    <script src="/js/network-config.js?v=2"></script>
 </body>
 </html>

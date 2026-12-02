@@ -3,141 +3,162 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Editar Posiciones Robóticas</title>
+    <meta name="theme-color" content="#101418">
+    <title>Posiciones robóticas</title>
     <link rel="stylesheet" href="/css/scene-position-edit.css">
 </head>
 <body>
-    <div class="container">
-        <a href="/scenes-config.html" class="back-btn">← Volver a Escenas</a>
-        <h1>🎯 Editar Posiciones Robóticas</h1>
-        <p class="subtitle">Visualización y edición de coordenadas de fixtures robóticos</p>
-        
-        <div id="message" class="message"></div>
-        
-        <div id="sceneInfo" class="scene-info">
-            <div class="loading">Cargando información de la escena...</div>
-        </div>
-        
+    <main class="container">
+        <header class="page-header">
+            <div>
+                <a href="/scenes-config.html" class="back-btn">Volver a Escenas</a>
+                <h1>Posiciones robóticas</h1>
+            </div>
+            <button type="button" class="control-btn success" id="savePositionsButton" onclick="savePositions()" disabled>Guardar cambios</button>
+        </header>
+
+        <section id="sceneInfo" class="scene-info" aria-label="Escena">
+            <p id="sceneStatus" class="loading" role="status">Cargando escena…</p>
+            <div id="sceneDetails" hidden>
+                <strong class="scene-name" id="sceneName"></strong>
+                <p class="scene-path" id="scenePath"></p>
+            </div>
+            <span class="scene-id" id="sceneNumber" hidden></span>
+        </section>
+
         <div class="editor-container">
-            <section class="control-panel" aria-labelledby="positionControlsTitle">
-                <h3 id="positionControlsTitle">Control de Posición</h3>
+            <section class="control-panel panel" aria-labelledby="positionControlsTitle">
+                <div class="panel-heading">
+                    <h2 id="positionControlsTitle">Pan y Tilt</h2>
+                    <button type="button" class="toggle-btn" id="encoderFine" aria-pressed="false" disabled>Ajuste fino</button>
+                </div>
+
                 <div class="fixture-selector">
-                    <label id="fixtureSelectLabel">Seleccionar Fixture</label>
+                    <h3 id="fixtureSelectLabel">Fixture</h3>
                     <div id="fixtureRadioList" role="group" aria-labelledby="fixtureSelectLabel">
-                        <div class="loading">Cargando fixtures...</div>
+                        <p class="loading">Cargando fixtures…</p>
                     </div>
                 </div>
+
                 <div class="encoder-controls">
                     <div class="encoder-axis">
-                        <h4 id="panEncoderLabel">Pan</h4>
+                        <h3 id="panEncoderLabel">Pan</h3>
                         <div id="panEncoder" class="position-encoder" role="slider" tabindex="-1"
                              aria-labelledby="panEncoderLabel" aria-describedby="encoderHelp"
                              aria-valuemin="0" aria-valuemax="65535" aria-disabled="true">
                             <span class="encoder-face" aria-hidden="true"></span>
                         </div>
-                        <span id="panEncoderValue" class="encoder-value" aria-hidden="true">—</span>
+                        <div class="encoder-display" aria-hidden="true">
+                            <span id="panEncoderValue" class="encoder-value">—</span>
+                            <span class="unit">DMX</span>
+                        </div>
                     </div>
-                    <div class="encoder-axis">
-                        <h4 id="tiltEncoderLabel">Tilt</h4>
+                    <div class="encoder-axis encoder-axis--tilt">
+                        <h3 id="tiltEncoderLabel">Tilt</h3>
                         <div id="tiltEncoder" class="position-encoder" role="slider" tabindex="-1"
                              aria-labelledby="tiltEncoderLabel" aria-describedby="encoderHelp"
                              aria-valuemin="0" aria-valuemax="65535" aria-disabled="true">
                             <span class="encoder-face" aria-hidden="true"></span>
                         </div>
-                        <span id="tiltEncoderValue" class="encoder-value" aria-hidden="true">—</span>
+                        <div class="encoder-display" aria-hidden="true">
+                            <span id="tiltEncoderValue" class="encoder-value">—</span>
+                            <span class="unit">DMX</span>
+                        </div>
                     </div>
                 </div>
-                <div class="encoder-actions">
-                    <button type="button" class="toggle-btn" id="encoderFine" aria-pressed="false" disabled>Ajuste fino</button>
+
+                <div class="panel-footer">
+                    <p class="encoder-help" id="encoderHelp">Gira con el dedo o usa las flechas del teclado.</p>
                     <button type="button" class="toggle-btn" id="centerFixture" disabled>Centrar fixture</button>
                 </div>
-                <p class="encoder-help" id="encoderHelp">Gira las perillas con el dedo o usa las flechas del teclado. Los valores se muestran en DMX.</p>
                 <p class="preview-status" id="positionPreviewStatus" role="status" hidden></p>
+
                 <details class="secondary-position-controls">
                     <summary>Flechas, inversión e incremento</summary>
                     <div class="dpad-container">
-                        <div class="dpad-row">
-                            <div></div>
-                            <button class="dpad-btn" id="btnUp" onclick="moveFixture('up')" aria-label="Mover arriba" disabled>↑</button>
-                            <div></div>
-                        </div>
-                        <div class="dpad-row">
-                            <button class="dpad-btn" id="btnLeft" onclick="moveFixture('left')" aria-label="Mover a la izquierda" disabled>←</button>
-                            <div style="width: 60px; height: 60px;"></div>
-                            <button class="dpad-btn" id="btnRight" onclick="moveFixture('right')" aria-label="Mover a la derecha" disabled>→</button>
-                        </div>
-                        <div class="dpad-row">
-                            <div></div>
-                            <button class="dpad-btn" id="btnDown" onclick="moveFixture('down')" aria-label="Mover abajo" disabled>↓</button>
-                            <div></div>
-                        </div>
+                        <button type="button" class="dpad-btn" id="btnUp" onclick="moveFixture('up')" aria-label="Mover arriba" disabled>↑</button>
+                        <button type="button" class="dpad-btn" id="btnLeft" onclick="moveFixture('left')" aria-label="Mover a la izquierda" disabled>←</button>
+                        <button type="button" class="dpad-btn" id="btnRight" onclick="moveFixture('right')" aria-label="Mover a la derecha" disabled>→</button>
+                        <button type="button" class="dpad-btn" id="btnDown" onclick="moveFixture('down')" aria-label="Mover abajo" disabled>↓</button>
                     </div>
                     <div class="invert-controls">
-                        <label>Invertir Controles:</label>
+                        <p>Invertir controles</p>
                         <div class="toggle-buttons">
-                            <button class="toggle-btn" id="toggleInvertPan" onclick="toggleInvert('pan')">🔄 Invertir Pan</button>
-                            <button class="toggle-btn" id="toggleInvertTilt" onclick="toggleInvert('tilt')">🔄 Invertir Tilt</button>
+                            <button type="button" class="toggle-btn" id="toggleInvertPan" onclick="toggleInvert('pan')" aria-pressed="false">Invertir Pan</button>
+                            <button type="button" class="toggle-btn" id="toggleInvertTilt" onclick="toggleInvert('tilt')" aria-pressed="false">Invertir Tilt</button>
                         </div>
                     </div>
                     <div class="increment-selector">
-                        <label>Incremento (coordenadas):</label>
+                        <p>Incremento DMX</p>
                         <div class="increment-buttons">
-                            <button class="increment-btn active" onclick="setIncrement(1)" data-increment="1">1</button>
-                            <button class="increment-btn" onclick="setIncrement(10)" data-increment="10">10</button>
-                            <button class="increment-btn" onclick="setIncrement(100)" data-increment="100">100</button>
-                            <button class="increment-btn" onclick="setIncrement(500)" data-increment="500">500</button>
+                            <button type="button" class="increment-btn active" onclick="setIncrement(1)" data-increment="1" aria-pressed="true">1</button>
+                            <button type="button" class="increment-btn" onclick="setIncrement(10)" data-increment="10" aria-pressed="false">10</button>
+                            <button type="button" class="increment-btn" onclick="setIncrement(100)" data-increment="100" aria-pressed="false">100</button>
+                            <button type="button" class="increment-btn" onclick="setIncrement(500)" data-increment="500" aria-pressed="false">500</button>
                         </div>
                     </div>
                 </details>
             </section>
 
-            <div class="canvas-section">
-                <h3 style="margin-bottom: 15px; color: #333;">Editor Gráfico de Posiciones</h3>
+            <section class="canvas-section panel" aria-labelledby="positionPlotTitle">
+                <div class="panel-heading">
+                    <h2 id="positionPlotTitle">Plano de posición</h2>
+                    <div class="canvas-key" aria-hidden="true"><span>Pan</span><span>Tilt</span></div>
+                </div>
                 <div class="canvas-wrapper">
-                    <canvas id="positionCanvas" width="800" height="800"></canvas>
+                    <canvas id="positionCanvas" width="410" height="410" aria-label="Plano de posiciones de los fixtures"></canvas>
                 </div>
                 <div class="canvas-controls">
-                    <button class="control-btn secondary" onclick="resetView()">🔄 Resetear Vista</button>
-                    <button class="control-btn secondary" onclick="centerAll()">🎯 Centrar Todos</button>
-                    <button class="control-btn success" id="savePositionsButton" onclick="savePositions()">💾 Guardar Cambios</button>
+                    <button type="button" class="control-btn" onclick="resetView()">Restablecer vista</button>
+                    <button type="button" class="control-btn" id="centerAllButton" onclick="centerAll()" disabled>Centrar todos</button>
                 </div>
-                <div class="legend">
-                    Toca o haz clic en un punto para seleccionar el fixture. Arrástralo para ajustar su posición.
-                </div>
-            </div>
-            
-            <div class="info-panel">
-                <h3>Información del Fixture Seleccionado</h3>
+                <p class="legend">Toca un punto para seleccionar el fixture o arrástralo para ajustar su posición.</p>
+            </section>
+
+            <section class="info-panel panel" aria-labelledby="selectedFixtureTitle">
+                <h2 id="selectedFixtureTitle">Fixture seleccionado</h2>
                 <div id="selectedFixtureInfo">
-                    <div class="info-item">
-                        <p>Selecciona un fixture en el canvas para ver sus detalles</p>
+                    <p id="fixtureSelectionHint" class="empty">Selecciona un fixture de la lista o del plano.</p>
+                    <div id="selectedFixtureDetails" hidden>
+                        <p id="selectedFixtureName" class="fixture-label"></p>
+                        <dl class="fixture-values">
+                            <div><dt>Pan</dt><dd id="selectedFixturePan"></dd></div>
+                            <div><dt>Pan Fine</dt><dd id="selectedFixturePanFine"></dd></div>
+                            <div><dt>Tilt</dt><dd id="selectedFixtureTilt"></dd></div>
+                            <div><dt>Tilt Fine</dt><dd id="selectedFixtureTiltFine"></dd></div>
+                            <div><dt>X</dt><dd id="selectedFixtureX" class="coord-value"></dd></div>
+                            <div><dt>Y</dt><dd id="selectedFixtureY" class="coord-value coord-value--tilt"></dd></div>
+                        </dl>
                     </div>
                 </div>
+            </section>
+        </div>
+
+        <section class="table-panel panel" aria-labelledby="positionsTableTitle">
+            <h2 id="positionsTableTitle">Canales DMX</h2>
+            <div class="table-container" tabindex="0" role="region" aria-labelledby="positionsTableTitle">
+                <table id="positionsTable">
+                    <thead>
+                        <tr>
+                            <th scope="col">Fixture</th>
+                            <th scope="col">Pan</th>
+                            <th scope="col">Pan Fine</th>
+                            <th scope="col">Tilt</th>
+                            <th scope="col">Tilt Fine</th>
+                            <th scope="col">X (Pan × 256 + Pan Fine)</th>
+                            <th scope="col">Y (Tilt × 256 + Tilt Fine)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody">
+                        <tr>
+                            <td colspan="7" class="loading">Cargando posiciones…</td>
+                        </tr>
+                    </tbody>
+                </table>
             </div>
-        </div>
-        
-        <div class="table-container">
-            <table id="positionsTable">
-                <thead>
-                    <tr>
-                        <th>Fixture (ID + Nombre)</th>
-                        <th>Pan</th>
-                        <th>Pan Fine</th>
-                        <th>Tilt</th>
-                        <th>Tilt Fine</th>
-                        <th>X (Pan×256+PanFine)</th>
-                        <th>Y (Tilt×256+TiltFine)</th>
-                    </tr>
-                </thead>
-                <tbody id="tableBody">
-                    <tr>
-                        <td colspan="7" class="loading">Cargando posiciones...</td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-    </div>
-    
+        </section>
+    </main>
+
     <script src="/js/scene-position-edit.js"></script>
 </body>
 </html>

@@ -56,19 +56,8 @@ function selectGroup(groupId) {
 }
 
 function hideAllTestViews() {
-    document.getElementById('testChaseView').classList.add('hidden');
     document.getElementById('testVdjView').classList.add('hidden');
     document.getElementById('testFixtureConfigView').classList.add('hidden');
-}
-
-function openTestChase() {
-    activeTestView = 'chase';
-    document.getElementById('groupSelection').classList.add('hidden');
-    document.getElementById('testEntry').classList.add('hidden');
-    document.getElementById('mainContent').classList.add('hidden');
-    document.getElementById('testContent').classList.remove('hidden');
-    hideAllTestViews();
-    document.getElementById('testChaseView').classList.remove('hidden');
 }
 
 function openTestVirtualDJ() {

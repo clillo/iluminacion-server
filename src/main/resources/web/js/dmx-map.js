@@ -9,8 +9,8 @@ let patchDrag = null;
 let savingPatch = false;
 
 const FIXTURE_COLORS = [
-    '#2980b9', '#16a085', '#8e44ad', '#d35400', '#27ae60',
-    '#2c3e50', '#1abc9c', '#9b59b6', '#e67e22', '#34495e'
+    '#285e82', '#23665d', '#614c80', '#84512d', '#356649',
+    '#445b72', '#1f6377', '#6e4c79', '#755d30', '#3a5e68'
 ];
 
 async function loadDmxMap() {
@@ -61,8 +61,9 @@ function updateStats(data) {
     document.getElementById('totalChannels').textContent = usedChannelKeys.size;
     document.getElementById('totalFixtures').textContent = uniqueFixtures.size;
     document.getElementById('totalUniverses').textContent = uniqueUniverses.size;
-    document.getElementById('totalOverlaps').textContent =
-        data.overlapChannelCount != null ? data.overlapChannelCount : overlaps.length;
+    const overlapCount = data.overlapChannelCount ?? overlaps.length;
+    document.getElementById('totalOverlaps').textContent = overlapCount;
+    document.querySelector('.stats').classList.toggle('has-conflicts', overlapCount > 0);
     document.getElementById('totalOverlapFixtures').textContent =
         data.overlapFixtureCount != null
             ? data.overlapFixtureCount
@@ -229,7 +230,7 @@ function updateDragVisual(address) {
     const conflict = wouldOverlap(fixtureId, universe, address, channelCount);
     hint.textContent = `ch ${address}–${end}` + (conflict ? ' · solapa' : '');
     hint.classList.toggle('conflict', conflict);
-    hint.style.left = `${left}%`;
+    hint.style.left = `clamp(62px, ${left}%, calc(100% - 62px))`;
     patchDrag.currentAddress = address;
 }
 
@@ -452,6 +453,7 @@ function renderFixtureList() {
             <td>${escapeHtml(range.fixtureModel || '')}</td>
             <td>
                 <input class="fixture-addr-input" type="number" min="1" max="512"
+                    aria-label="Canal de inicio de ${escapeHtml(range.fixtureName)}"
                     id="fixture-addr-${range.fixtureId}"
                     value="${range.startAddress}"
                     data-fixture-id="${range.fixtureId}"
@@ -461,7 +463,7 @@ function renderFixtureList() {
             <td>${range.channelCount}</td>
             <td>${status}</td>
             <td>
-                <button type="button" class="fixture-save-btn"
+                <button type="button" class="control-btn fixture-save-btn"
                     data-fixture-id="${range.fixtureId}">Guardar</button>
             </td>
         </tr>`;
@@ -733,7 +735,11 @@ document.getElementById('viewModes').addEventListener('click', (event) => {
         return;
     }
     viewMode = btn.dataset.mode;
-    document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.mode-btn').forEach(button => {
+        const active = button === btn;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+    });
     renderTable();
 });
 

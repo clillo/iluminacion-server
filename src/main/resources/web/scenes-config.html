@@ -3,81 +3,104 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Configuración de Escenas</title>
-    <link rel="stylesheet" href="/css/scenes-config.css">
+    <meta name="theme-color" content="#101418">
+    <title>Configuración de escenas</title>
+    <link rel="stylesheet" href="/css/scenes-config.css?v=2">
 </head>
 <body>
-    <div class="container">
-        <a href="/" class="back-btn">← Volver</a>
-        <h1>🎭 Configuración de Escenas</h1>
-        <p class="subtitle">Gestionar y editar escenas del sistema</p>
-        
-        <div id="message" class="message"></div>
-        
-        <div class="controls">
-            <div class="filter-group" style="display: flex; gap: 10px; align-items: center;">
-                <label for="subTypeFilter" style="font-weight: 600; color: #555;">Filtrar por SubType:</label>
-                <select id="subTypeFilter" style="padding: 8px 12px; border: 2px solid #ddd; border-radius: 6px; font-size: 14px;">
-                    <option value="">Todos</option>
-                    <option value="robotic.position.static">robotic.position.static</option>
-                </select>
+    <main class="container">
+        <header class="page-header">
+            <div>
+                <a href="/" class="back-btn">Volver al inicio</a>
+                <h1>Configuración de escenas</h1>
             </div>
-            <button class="refresh-btn" onclick="loadScenes()">🔄 Actualizar</button>
-        </div>
-        
-        <div class="table-container">
-            <table id="scenesTable">
-                <thead>
-                    <tr>
-                        <th>ID</th>
-                        <th>Nombre</th>
-                        <th>Path</th>
-                        <th>SubType</th>
-                        <th>Puntos</th>
-                        <th>Acciones</th>
+            <button type="button" class="control-btn" id="refreshScenes">Actualizar</button>
+        </header>
+
+        <p id="message" class="message" role="status" hidden></p>
+
+        <div class="scenes-panel">
+            <div class="controls">
+                <div class="filter-group">
+                    <label for="subTypeFilter">Subtipo</label>
+                    <div class="select-wrap">
+                        <select id="subTypeFilter">
+                            <option value="">Todas las escenas</option>
+                            <option value="robotic.position.static">Robóticas estáticas</option>
+                        </select>
+                    </div>
+                </div>
+                <p id="sceneCount" class="scene-count" role="status"></p>
+            </div>
+
+            <table id="scenesTable" aria-label="Escenas" role="table">
+                <thead role="rowgroup">
+                    <tr role="row">
+                        <th scope="col" role="columnheader">ID</th>
+                        <th scope="col" role="columnheader">Nombre</th>
+                        <th scope="col" role="columnheader">Carpeta</th>
+                        <th scope="col" role="columnheader">Subtipo</th>
+                        <th scope="col" role="columnheader" class="scene-points">Puntos</th>
+                        <th scope="col" role="columnheader" class="scene-actions">Acciones</th>
                     </tr>
                 </thead>
-                <tbody id="tableBody">
-                    <tr>
-                        <td colspan="6" class="loading">Cargando escenas...</td>
+                <tbody id="tableBody" role="rowgroup">
+                    <tr class="state-row" role="row">
+                        <td colspan="6" role="cell">Cargando escenas…</td>
                     </tr>
                 </tbody>
             </table>
         </div>
-    </div>
-    
-    <!-- Modal para editar escena -->
-    <div id="editModal" class="modal">
+    </main>
+
+    <template id="sceneRowTemplate">
+        <tr class="scene-row" role="row">
+            <td class="scene-id" role="cell"></td>
+            <td class="scene-name" role="cell"></td>
+            <td class="scene-path" role="cell"></td>
+            <td class="scene-subtype" role="cell"><span class="subtype-badge"></span></td>
+            <td class="scene-points" role="cell"><span class="points-value"></span><span class="points-label" aria-hidden="true"> puntos</span></td>
+            <td class="scene-actions" role="cell">
+                <a class="control-btn position-btn" hidden>Editar posición</a>
+                <button type="button" class="control-btn edit-btn" hidden>Editar</button>
+            </td>
+        </tr>
+    </template>
+
+    <dialog id="editModal" class="modal" aria-labelledby="editTitle">
         <div class="modal-content">
-            <div class="modal-header">
-                <h2>Editar Escena</h2>
-                <span class="close" onclick="closeModal()">&times;</span>
-            </div>
+            <header class="modal-header">
+                <h2 id="editTitle">Editar escena</h2>
+                <button type="button" class="control-btn close-btn" id="closeEdit" aria-label="Cerrar">×</button>
+            </header>
             <form id="editForm">
-                <div class="form-group">
-                    <label>ID:</label>
-                    <input type="text" id="editId" readonly style="background: #f5f5f5;">
+                <div class="form-context">
+                    <div class="form-group">
+                        <label for="editId">ID</label>
+                        <input type="text" id="editId" readonly>
+                    </div>
+                    <div class="form-group">
+                        <label for="editPath">Carpeta</label>
+                        <input type="text" id="editPath" readonly>
+                    </div>
                 </div>
                 <div class="form-group">
-                    <label>Nombre:</label>
-                    <input type="text" id="editName" required>
+                    <label for="editName">Nombre</label>
+                    <input type="text" id="editName" required autofocus>
                 </div>
                 <div class="form-group">
-                    <label>Path:</label>
-                    <input type="text" id="editPath" readonly style="background: #f5f5f5;">
+                    <label for="editSubType">Subtipo</label>
+                    <input type="text" id="editSubType" placeholder="robotic.position.static">
                 </div>
-                <div class="form-group">
-                    <label>SubType:</label>
-                    <input type="text" id="editSubType" placeholder="Ej: robotic.position.static">
-                </div>
-                <div style="text-align: right; margin-top: 20px;">
-                    <button type="button" class="cancel-btn" onclick="closeModal()">Cancelar</button>
-                    <button type="submit" class="save-btn">Guardar</button>
+                <p id="editMessage" class="message error" role="alert" hidden></p>
+                <div class="form-actions">
+                    <button type="button" class="control-btn" id="cancelEdit">Cancelar</button>
+                    <button type="submit" class="control-btn save-btn" id="saveScene">Guardar cambios</button>
                 </div>
             </form>
         </div>
-    </div>
-    
-    <script src="/js/scenes-config.js"></script>
+    </dialog>
+
+    <script src="/js/scenes-config.js?v=2"></script>
 </body>
 </html>

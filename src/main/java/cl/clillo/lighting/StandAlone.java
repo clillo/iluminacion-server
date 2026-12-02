@@ -85,7 +85,7 @@ public class StandAlone {
        ColorsCatalog.loadFromClasspath();
 
        // Iniciar servidor web para control desde tablet
-       WebServer webServer = new WebServer(8080);
+       WebServer webServer = new WebServer(8070);
        try {
            webServer.start();
        } catch (Exception e) {

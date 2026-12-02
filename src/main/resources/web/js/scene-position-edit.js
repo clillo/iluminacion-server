@@ -1,12 +1,12 @@
 const urlParams = new URLSearchParams(window.location.search);
 const sceneId = urlParams.get('id');
-let sceneData = null;
 let fixtures = [];
 let selectedFixture = null;
 let canvasDrag = null;
 
 const MAX_DMX = 65535;
 const CENTER_DMX = Math.floor(MAX_DMX / 2);
+const PLOT_INSET = 18;
 const canvas = document.getElementById('positionCanvas');
 const ctx = canvas.getContext('2d');
 const fineButton = document.getElementById('encoderFine');
@@ -29,33 +29,20 @@ function resizeCanvas() {
 
 function setIncrement(value) {
     currentIncrement = value;
-    // Actualizar botones activos
-    document.querySelectorAll('.increment-btn').forEach(btn => {
-        if (parseInt(btn.dataset.increment) === value) {
-            btn.classList.add('active');
-        } else {
-            btn.classList.remove('active');
-        }
+    document.querySelectorAll('.increment-btn').forEach(button => {
+        const active = Number(button.dataset.increment) === value;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
     });
 }
 
 function toggleInvert(type) {
     if (type === 'pan') {
         invertPan = !invertPan;
-        const btn = document.getElementById('toggleInvertPan');
-        if (invertPan) {
-            btn.classList.add('active');
-        } else {
-            btn.classList.remove('active');
-        }
+        document.getElementById('toggleInvertPan').setAttribute('aria-pressed', String(invertPan));
     } else if (type === 'tilt') {
         invertTilt = !invertTilt;
-        const btn = document.getElementById('toggleInvertTilt');
-        if (invertTilt) {
-            btn.classList.add('active');
-        } else {
-            btn.classList.remove('active');
-        }
+        document.getElementById('toggleInvertTilt').setAttribute('aria-pressed', String(invertTilt));
     }
 }
 
@@ -230,14 +217,12 @@ function renderFixtureRadioList() {
     updateRadioSelection();
 }
 
-// Convertir coordenada DMX a posición en canvas
 function dmxToCanvas(dmxValue) {
-    return (dmxValue / MAX_DMX) * canvas.width;
+    return PLOT_INSET + dmxValue / MAX_DMX * (canvas.width - PLOT_INSET * 2);
 }
 
-// Convertir posición en canvas a coordenada DMX
 function canvasToDmx(canvasPos) {
-    return Math.round((canvasPos / canvas.width) * MAX_DMX);
+    return Math.round((canvasPos - PLOT_INSET) / (canvas.width - PLOT_INSET * 2) * MAX_DMX);
 }
 
 // Convertir DMX a pan/panFine o tilt/tiltFine
@@ -248,67 +233,71 @@ function dmxToPanTilt(dmxValue) {
 }
 
 function drawCanvas() {
-    // Limpiar canvas
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const start = PLOT_INSET;
+    const end = canvas.width - start;
+    const center = canvas.width / 2;
 
-    // Dibujar cuadrícula
-    ctx.strokeStyle = '#e0e0e0';
+    ctx.strokeStyle = '#2b373e';
     ctx.lineWidth = 1;
-    const gridSize = canvas.width / 10;
-    for (let i = 0; i <= 10; i++) {
-        const pos = i * gridSize;
-        // Líneas verticales
+    ctx.beginPath();
+    for (let i = 0; i <= 8; i++) {
+        const position = Math.round(start + (end - start) * i / 8) + .5;
+        ctx.moveTo(position, start);
+        ctx.lineTo(position, end);
+        ctx.moveTo(start, position);
+        ctx.lineTo(end, position);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = '#62717a';
+    ctx.beginPath();
+    ctx.moveTo(center, start);
+    ctx.lineTo(center, end);
+    ctx.moveTo(start, center);
+    ctx.lineTo(end, center);
+    ctx.stroke();
+
+    if (hasCoordinate(selectedFixture?.x) && hasCoordinate(selectedFixture?.y)) {
+        const x = dmxToCanvas(selectedFixture.x);
+        const y = dmxToCanvas(selectedFixture.y);
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = '#d9f78280';
         ctx.beginPath();
-        ctx.moveTo(pos, 0);
-        ctx.lineTo(pos, canvas.height);
+        ctx.moveTo(x, start);
+        ctx.lineTo(x, end);
         ctx.stroke();
-        // Líneas horizontales
+        ctx.strokeStyle = '#a1d9ff80';
         ctx.beginPath();
-        ctx.moveTo(0, pos);
-        ctx.lineTo(canvas.width, pos);
+        ctx.moveTo(start, y);
+        ctx.lineTo(end, y);
         ctx.stroke();
+        ctx.setLineDash([]);
     }
 
-    // Dibujar ejes centrales
-    ctx.strokeStyle = '#999';
-    ctx.lineWidth = 2;
-    const centerX = canvas.width / 2;
-    const centerY = canvas.height / 2;
+    for (const fixture of fixtures) {
+        if (fixture !== selectedFixture) drawFixturePoint(fixture, false);
+    }
+    if (selectedFixture) drawFixturePoint(selectedFixture, true);
+}
+
+function drawFixturePoint(fixture, selected) {
+    if (!hasCoordinate(fixture.x) || !hasCoordinate(fixture.y)) return;
+    const x = dmxToCanvas(fixture.x);
+    const y = dmxToCanvas(fixture.y);
+    const color = selected ? '#d9f782' : '#a1d9ff';
     ctx.beginPath();
-    ctx.moveTo(centerX, 0);
-    ctx.lineTo(centerX, canvas.height);
+    ctx.arc(x, y, selected ? 13 : 10, 0, Math.PI * 2);
+    ctx.fillStyle = selected ? '#2b3820' : '#233440';
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = selected ? 2 : 1;
     ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, centerY);
-    ctx.lineTo(canvas.width, centerY);
-    ctx.stroke();
-
-    // Dibujar fixtures
-    fixtures.forEach(fixture => {
-        if (fixture.x === null || fixture.x === undefined || 
-            fixture.y === null || fixture.y === undefined) return;
-
-        const x = dmxToCanvas(fixture.x);
-        const y = dmxToCanvas(fixture.y);
-
-        const isSelected = selectedFixture && selectedFixture.fixtureId === fixture.fixtureId;
-
-        // Círculo del fixture
-        ctx.fillStyle = isSelected ? '#ff6b6b' : '#667eea';
-        ctx.beginPath();
-        ctx.arc(x, y, isSelected ? 12 : 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'white';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        // Etiqueta con ID del fixture
-        ctx.fillStyle = 'white';
-        ctx.font = 'bold 12px Arial';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(fixture.fixtureId.toString(), x, y);
-    });
+    ctx.fillStyle = color;
+    ctx.font = '600 10px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fixture.fixtureId.toString(), x, y);
 }
 
 // Obtener fixture en una posición del canvas
@@ -470,33 +459,16 @@ centerFixtureButton.addEventListener('click', () => {
 });
 
 function updateFixtureInfo(fixture) {
-    if (!fixture) {
-        document.getElementById('selectedFixtureInfo').innerHTML =
-            '<div class="info-item"><p>Selecciona un fixture de la lista o del editor gráfico para ver sus detalles.</p></div>';
-        return;
+    document.getElementById('fixtureSelectionHint').hidden = Boolean(fixture);
+    document.getElementById('selectedFixtureDetails').hidden = !fixture;
+    if (!fixture) return;
+
+    document.getElementById('selectedFixtureName').textContent =
+        fixture.fixtureName ? `#${fixture.fixtureId} · ${fixture.fixtureName}` : `Fixture #${fixture.fixtureId}`;
+    for (const field of ['Pan', 'PanFine', 'Tilt', 'TiltFine', 'X', 'Y']) {
+        const property = field[0].toLowerCase() + field.slice(1);
+        document.getElementById(`selectedFixture${field}`).textContent = fixture[property] ?? '—';
     }
-
-    const pan = fixture.pan !== null && fixture.pan !== undefined ? fixture.pan : '-';
-    const panFine = fixture.panFine !== null && fixture.panFine !== undefined ? fixture.panFine : '-';
-    const tilt = fixture.tilt !== null && fixture.tilt !== undefined ? fixture.tilt : '-';
-    const tiltFine = fixture.tiltFine !== null && fixture.tiltFine !== undefined ? fixture.tiltFine : '-';
-    const x = fixture.x !== null && fixture.x !== undefined ? fixture.x : '-';
-    const y = fixture.y !== null && fixture.y !== undefined ? fixture.y : '-';
-
-    document.getElementById('selectedFixtureInfo').innerHTML = `
-        <div class="info-item">
-            <strong>Fixture:</strong> ${fixture.fixtureId}${fixture.fixtureName ? ' - ' + fixture.fixtureName : ''}
-        </div>
-        <div class="info-item">
-            <strong>Pan:</strong> ${pan} | <strong>Pan Fine:</strong> ${panFine}
-        </div>
-        <div class="info-item">
-            <strong>Tilt:</strong> ${tilt} | <strong>Tilt Fine:</strong> ${tiltFine}
-        </div>
-        <div class="info-item">
-            <strong>X:</strong> ${x} | <strong>Y:</strong> ${y}
-        </div>
-    `;
 }
 
 function resetView() {
@@ -556,42 +528,49 @@ async function savePositions() {
     }
 }
 
-if (!sceneId) {
-    document.getElementById('tableBody').innerHTML = 
-        '<tr><td colspan="7" class="empty">ID de escena no proporcionado</td></tr>';
-} else {
+resizeCanvas();
+if (sceneId) {
     loadSceneData();
+} else {
+    showSceneState('Elige una escena desde Escenas para editar sus posiciones.');
+}
+
+function showSceneState(message) {
+    document.getElementById('sceneStatus').textContent = message;
+    renderFixtureRadioList();
+    document.getElementById('tableBody').innerHTML =
+        '<tr><td colspan="7" class="empty">No hay posiciones para mostrar</td></tr>';
 }
 
 async function loadSceneData() {
     try {
-        document.getElementById('tableBody').innerHTML = '<tr><td colspan="7" class="loading">Cargando posiciones...</td></tr>';
-
         const response = await fetch(`/api/scenes/${sceneId}`);
-        sceneData = await response.json();
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const scene = await response.json();
 
-        // Mostrar información de la escena
-        document.getElementById('sceneInfo').innerHTML = 
-            `<strong>Escena ID:</strong> ${sceneData.id} | ` +
-            `<strong>Nombre:</strong> ${sceneData.name || '-'} | ` +
-            `<strong>Path:</strong> ${sceneData.path || '-'}`;
+        document.getElementById('sceneName').textContent = scene.name || 'Escena';
+        document.getElementById('scenePath').textContent = scene.path || '';
+        document.getElementById('scenePath').hidden = !scene.path;
+        document.getElementById('sceneNumber').textContent = `Escena #${scene.id}`;
+        document.getElementById('sceneDetails').hidden = false;
+        document.getElementById('sceneNumber').hidden = false;
+        document.getElementById('sceneStatus').hidden = true;
 
-        // Cargar fixtures
-        if (sceneData.fixtures && sceneData.fixtures.length > 0) {
-            fixtures = sceneData.fixtures;
+        fixtures = scene.fixtures || [];
+        renderFixtureRadioList();
+        if (fixtures.length) {
             renderTable(fixtures);
-            renderFixtureRadioList();
-            resizeCanvas();
-            updatePositionControls();
-            drawCanvas();
+            savePositionsButton.disabled = false;
+            document.getElementById('centerAllButton').disabled = false;
         } else {
-            document.getElementById('tableBody').innerHTML = 
+            document.getElementById('tableBody').innerHTML =
                 '<tr><td colspan="7" class="empty">No se encontraron fixtures con posiciones</td></tr>';
         }
+        resizeCanvas();
+        updatePositionControls();
     } catch (error) {
         console.error('Error cargando datos de escena:', error);
-        document.getElementById('tableBody').innerHTML = 
-            '<tr><td colspan="7" class="empty">Error al cargar los datos de la escena</td></tr>';
+        showSceneState('No se pudo cargar la escena.');
     }
 }
 
@@ -618,7 +597,7 @@ function renderTable(fixtures) {
                 <td><span class="channel-value">${tilt}</span></td>
                 <td><span class="channel-value">${tiltFine}</span></td>
                 <td><span class="coord-value">${x}</span></td>
-                <td><span class="coord-value">${y}</span></td>
+                <td><span class="coord-value coord-value--tilt">${y}</span></td>
             </tr>
         `;
     }).join('');
