@@ -1,7 +1,8 @@
 import { trussHalfWidths } from './chase-truss-layout.js?v=2';
 import { sampleSpiderPreview, spiderBars, spiderCenter, spiderColors } from './chase-spider.js?v=1';
-import { derbyPreviewRate } from './chase-derby.js?v=1';
+import { derbyPreviewRate } from './chase-derby.js?v=3';
 import { laserPreview } from './chase-laser.js?v=1';
+import { strobeVisible } from './chase-strobe.js?v=1';
 
 const FLOOR_THROW = 3.44;
 const MAX_DMX_16_BIT = 65535;
@@ -467,6 +468,8 @@ export class ChaseStage {
         this.width = 0;
         this.height = 0;
         this.density = 0;
+        this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        this.reducedMotion.addEventListener('change', () => this.paint());
         new ResizeObserver(() => this.resize()).observe(canvas);
     }
 
@@ -523,9 +526,11 @@ export class ChaseStage {
         if (!this.context || !this.width) return;
 
         const now = performance.now();
+        const seconds = now / 1000;
         const elapsed = Math.min(100, now - this.paintedAt) / 1000;
         this.paintedAt = now;
         const { levels, pose } = this;
+        const strobeRates = this.reducedMotion.matches ? undefined : pose.strobeRates;
         let animated = false;
         this.context.setTransform(1, 0, 0, 1, 0, 0);
         this.context.drawImage(this.backdrop, 0, 0);
@@ -544,19 +549,25 @@ export class ChaseStage {
                 if (!(levels[index] > 0)) continue;
                 if (lamp.laser) {
                     const laser = pose.lasers?.[index] ?? laserPreview;
-                    drawLaser(this.context, this.project, lamp, laser, levels[index], now / 1000);
+                    drawLaser(this.context, this.project, lamp, laser, levels[index], seconds);
                     animated ||= Boolean(laser.motion) || laser.colors.length > 1;
                     continue;
                 }
+                const strobeRate = strobeRates?.[index] ?? 0;
+                const visible = strobeVisible(strobeRate, seconds);
+                animated ||= strobeRate !== 0;
                 if (lamp.derby) {
                     const rate = pose.derbyRates?.[index] ?? derbyPreviewRate;
                     const previous = this.derbyAngles.get(lamp.id) ?? lamp.id * .37;
                     const angle = (previous + rate * elapsed) % FULL_TURN;
                     this.derbyAngles.set(lamp.id, angle);
-                    drawDerby(this.context, this.project, lamp, angle, levels[index], pose.colors?.[index] ?? DERBY_WHITE);
+                    if (visible) {
+                        drawDerby(this.context, this.project, lamp, angle, levels[index], pose.colors?.[index] ?? DERBY_WHITE);
+                    }
                     animated ||= rate !== 0;
                     continue;
                 }
+                if (!visible) continue;
                 let aim = lamp.aim;
                 const dmx = pose.dmxPositions?.[index];
                 const floor = pose.floorTargets?.[index];

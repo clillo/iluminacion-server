@@ -2,12 +2,12 @@ import {
     sampleChase, sampleDownbeatAccent, sampleMirrorSweep, sampleFanOpening, samplePaletteChange,
     blendShowFrames, createShow32Rig, sampleShow32, show32FixtureRole
 } from './chase-pattern.js?v=7';
-import { ChaseStage } from './chase-stage.js?v=12';
+import { ChaseStage } from './chase-stage.js?v=14';
 import { TrussLayout } from './chase-truss-layout.js?v=2';
 import { sampleStoredMovement } from './chase-movement.js?v=1';
-import { buildLiveProfiles, decodeLiveFrame, sampleLiveShow } from './chase-live-view.js?v=4';
+import { buildLiveProfiles, decodeLiveFrame, sampleLiveShow } from './chase-live-view.js?v=6';
 import { isSpider } from './chase-spider.js?v=1';
-import { isDerby } from './chase-derby.js?v=1';
+import { isDerby } from './chase-derby.js?v=3';
 import { activeLaserScene, isLaser, needsLaserScene } from './chase-laser.js?v=1';
 
 const stage = new ChaseStage(document.getElementById('chaseStage'));

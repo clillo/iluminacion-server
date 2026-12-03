@@ -1,6 +1,7 @@
 import { isSpider, spiderBars, spiderCenter } from './chase-spider.js?v=1';
-import { derbyRotationRate, isDerby } from './chase-derby.js?v=1';
+import { derbyRotationRate, isDerby } from './chase-derby.js?v=3';
 import { isLaser, readLaser } from './chase-laser.js?v=1';
+import { beamStrobeRate, derbyStrobeRate } from './chase-strobe.js?v=1';
 
 const WHITE = [255, 255, 255];
 const RGBW = new Map([
@@ -68,9 +69,13 @@ function fixtureState(fixture, profile, universes, laserScene) {
     const wheel = read('color wheel');
     if (wheel !== undefined) {
         const slot = profile.wheelSlots[wheel];
+        const strobeRate = fixture.model?.trim().toLowerCase() === 'moving head'
+            ? beamStrobeRate(read('strobe') ?? read('strobo')) : 0;
+        const colorDescription = slot ? `Rueda · ${slot.name}` : `Rueda · DMX ${wheel}`;
         return {
             level: dimmer ?? 0, dimmer, color: slot?.rgb ?? WHITE,
-            description: slot ? `Rueda · ${slot.name}` : `Rueda · DMX ${wheel}`, position
+            description: strobeRate ? `${colorDescription} · Strobo` : colorDescription,
+            position, strobeRate
         };
     }
 
@@ -89,7 +94,10 @@ function fixtureState(fixture, profile, universes, laserScene) {
         dimmer ??= strength;
         if (isDerby(fixture)) {
             const derbyRate = derbyRotationRate(read('gobo wheel'));
-            return { level, dimmer, color, description: derbyRate ? 'RGBW · Giro' : 'RGBW · Fijo', position, derbyRate };
+            const strobeRate = derbyStrobeRate(read('strobe') ?? read('strobo'));
+            const description = ['RGBW', derbyRate ? 'Giro' : 'Fijo'];
+            if (strobeRate) description.push('Strobo');
+            return { level, dimmer, color, description: description.join(' · '), position, derbyRate, strobeRate };
         }
         return { level, dimmer, color, description: 'RGB / blanco', position };
     }
@@ -110,6 +118,7 @@ export function sampleLiveShow(fixtures, profiles, universes, laserScene) {
         dmxPositions: states.map(state => state.position),
         spiders: states.map(state => state.spider),
         derbyRates: states.map(state => state.derbyRate),
+        strobeRates: states.map(state => state.strobeRate),
         lasers: states.map(state => state.laser)
     };
 }
