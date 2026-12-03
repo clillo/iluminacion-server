@@ -1,10 +1,18 @@
+import { trussHalfWidths } from './chase-truss-layout.js?v=2';
+import { sampleSpiderPreview, spiderBars, spiderCenter, spiderColors } from './chase-spider.js?v=1';
+import { derbyPreviewRate } from './chase-derby.js?v=1';
+import { laserPreview } from './chase-laser.js?v=1';
+
 const FLOOR_THROW = 3.44;
 const MAX_DMX_16_BIT = 65535;
+const FULL_TURN = 2 * Math.PI;
+const DERBY_BEAMS = 7;
+const DERBY_WHITE = [255, 255, 255];
 
-const singleRail = [{ side: 'a', z: -2.11, facing: 1 }];
+const singleRail = [{ side: 'a', z: -2.11, facing: 1, halfWidth: trussHalfWidths.single }];
 const oppositeRails = [
-    { side: 'a', z: -3.75, facing: 1, label: 'Truss A', color: '#a1d9ff' },
-    { side: 'b', z: 3.75, facing: -1, label: 'Truss B', color: '#ffd395' }
+    { side: 'a', z: -3.75, facing: 1, halfWidth: trussHalfWidths.a, label: 'Truss A', color: '#a1d9ff' },
+    { side: 'b', z: 3.75, facing: -1, halfWidth: trussHalfWidths.b, label: 'Truss B', color: '#ffd395' }
 ];
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -104,26 +112,77 @@ function drawStage(context, width, height, project, dual) {
     }
 }
 
+function drawDerbyHousing(context, project, lamp) {
+    const { x, centerZ, halfWidth } = lamp;
+    box(context, project, [x - halfWidth * .58, 3.94, centerZ - .17],
+        [x + halfWidth * .58, 4.13, centerZ + .17],
+        ['#202a31', '#2c3942', '#202a31', '#202a31', '#48565e', '#171f25']);
+    box(context, project, [x - halfWidth, 3.54, centerZ - .37], [x + halfWidth, 3.97, centerZ + .08],
+        ['#1b252c', '#27353d', '#243038', '#27353d', '#435058', '#182228']);
+
+    const point = (angle, y) => project([
+        x + Math.sin(angle) * halfWidth,
+        y,
+        centerZ + Math.cos(angle) * .37
+    ]);
+    for (let panel = 0; panel < 5; panel++) {
+        const left = (panel - 2.5) * .44;
+        const right = left + .44;
+        path(context, [point(left, 3.53), point(right, 3.53), point(right, 3.95), point(left, 3.95)]);
+        context.fillStyle = '#29373f';
+        context.fill();
+        context.stroke();
+        for (const y of [3.58, 3.76]) {
+            path(context, [point(left + .065, y), point(right - .065, y),
+                point(right - .065, y + .13), point(left + .065, y + .13)]);
+            context.fillStyle = '#111c25';
+            context.fill();
+        }
+    }
+}
+
 function drawTruss(context, project, truss, lamps) {
-    const z = truss.z;
+    const { z, halfWidth } = truss;
+    const supportX = halfWidth - .28;
     context.strokeStyle = '#50616c';
     const rail = ['#26343d', '#34444e', '#233039', '#233039', '#455764', '#18242b'];
-    for (const x of [-8.05, 8.05]) {
+    for (const x of [-supportX, supportX]) {
         box(context, project, [x - .09, 0, z - .09], [x + .09, 4.3, z + .09], rail);
     }
-    box(context, project, [-8.33, 4.14, z - .13], [8.33, 4.46, z + .14], rail);
+    box(context, project, [-halfWidth, 4.14, z - .13], [halfWidth, 4.46, z + .14], rail);
     context.strokeStyle = '#7e929d';
     const front = z + .15;
-    for (let index = 0; index < 22; index++) {
-        const x = -8.15 + index * .74;
+    const braceEnd = halfWidth - .18;
+    const segments = Math.round(2 * braceEnd / .74);
+    const step = 2 * braceEnd / segments;
+    for (let index = 0; index < segments; index++) {
+        const x = -braceEnd + index * step;
         const y = index % 2 === 0 ? 4.18 : 4.42;
-        line(context, project, [x, y, front], [x + .74, 8.60 - y, front]);
+        line(context, project, [x, y, front], [x + step, 8.60 - y, front]);
     }
 
     for (const lamp of [...lamps].reverse()) {
         const { x, halfWidth, emitter } = lamp;
         const center = z + .12 * truss.facing;
         context.strokeStyle = '#51616c';
+        if (lamp.spider) {
+            box(context, project, [x - halfWidth, 3.56, center - .40], [x + halfWidth, 4.10, center + .40],
+                ['#171f25', '#1b242b', '#222e36', '#222e36', '#36454e', '#161e24']);
+            continue;
+        }
+        if (lamp.derby) {
+            drawDerbyHousing(context, project, lamp);
+            continue;
+        }
+        if (lamp.laser) {
+            box(context, project, [x - halfWidth, 3.62, center - .28], [x + halfWidth, 4.04, center + .28],
+                ['#202932', '#252c35', '#20272d', '#20272d', '#3a484e', '#151b22']);
+            context.beginPath();
+            context.arc(emitter.x, emitter.y, 2, 0, FULL_TURN);
+            context.fillStyle = '#5c8188';
+            context.fill();
+            continue;
+        }
         box(context, project, [x - halfWidth, 3.67, center - .215], [x + halfWidth, 4.10, center + .215],
             ['#22303a', '#1b272f', '#263640', '#263640', '#465865', '#1b272f']);
         context.beginPath();
@@ -133,7 +192,7 @@ function drawTruss(context, project, truss, lamps) {
         context.stroke();
     }
     if (truss.label) {
-        const point = project([-6.8, 4.86, z]);
+        const point = project([1.53 - halfWidth, 4.86, z]);
         context.font = '600 12px system-ui';
         const width = context.measureText(truss.label).width + 16;
         context.fillStyle = '#11191f';
@@ -195,6 +254,153 @@ function projectBeamAim(project, targetX, targetZ, spotRadius) {
     return { spot, outline, radius, spread: [left, right] };
 }
 
+function drawLaser(context, project, lamp, laser, level, seconds) {
+    const { x, facing, centerZ, emitter } = lamp;
+    const { paths, colors, motion } = laser;
+    const depth = centerZ + facing * FLOOR_THROW;
+    const center = x * .57;
+    const rotation = motion === 'sweep' ? .43 * Math.sin(seconds * 1.7) :
+        motion === 'rotate' || motion === 'pan' ? seconds * .82 : 0;
+    const offset = motion === 'scan' || motion === 'pan' ? .68 * Math.sin(seconds * 1.65) : 0;
+    const cosine = Math.cos(rotation);
+    const sine = Math.sin(rotation);
+    const phase = Math.floor(seconds * 1.3) % colors.length;
+    const rgb = colors[phase];
+    const tint = (color, alpha) => `rgba(${color.join(', ')}, ${alpha * level})`;
+    const outlines = paths.map(outline => ({
+        ...outline,
+        points: outline.points.map(([horizontal, vertical]) => {
+            const wave = motion === 'ripple' ? .20 * Math.sin(horizontal * 4 - seconds * 2.6) : 0;
+            return project([
+                center + 2.15 * (horizontal * cosine - vertical * sine) + offset,
+                .055,
+                depth + facing * (1.82 * (horizontal * sine + vertical * cosine + wave) +
+                    (motion === 'scan' ? offset : 0))
+            ]);
+        })
+    }));
+
+    context.save();
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.beginPath();
+    for (const { points } of outlines) {
+        const stride = Math.max(1, Math.ceil(points.length / 9));
+        for (let i = 0; i < points.length; i += stride) {
+            context.moveTo(emitter.x, emitter.y);
+            context.lineTo(points[i].x, points[i].y);
+        }
+    }
+    context.strokeStyle = tint(rgb, .21);
+    context.lineWidth = .85;
+    context.stroke();
+
+    const bounds = outlines.flatMap(outline => outline.points.map(point => point.x));
+    const minX = Math.min(...bounds);
+    const maxX = Math.max(...bounds);
+    let ink = tint(rgb, 1);
+    if (colors.length > 1 && maxX > minX) {
+        ink = context.createLinearGradient(minX, 0, maxX, 0);
+        colors.forEach((_, index) => ink.addColorStop(index / (colors.length - 1),
+            tint(colors[(phase + index) % colors.length], 1)));
+    }
+    for (const outline of outlines) {
+        if (outline.dots) {
+            outline.points.forEach((point, index) => {
+                context.beginPath();
+                context.arc(point.x, point.y, 4.1, 0, FULL_TURN);
+                context.fillStyle = tint(colors[(phase + index) % colors.length], .22);
+                context.fill();
+                context.beginPath();
+                context.arc(point.x, point.y, 1.9, 0, FULL_TURN);
+                context.fillStyle = tint(colors[(phase + index) % colors.length], 1);
+                context.fill();
+            });
+            continue;
+        }
+        path(context, outline.points, outline.closed);
+        context.lineWidth = 6;
+        context.strokeStyle = tint(rgb, .22);
+        context.stroke();
+        context.lineWidth = 2;
+        context.strokeStyle = ink;
+        context.stroke();
+    }
+    context.beginPath();
+    context.arc(emitter.x, emitter.y, 2.7, 0, FULL_TURN);
+    context.fillStyle = tint(rgb, 1);
+    context.fill();
+    context.restore();
+}
+
+function drawDerby(context, project, lamp, angle, level, color) {
+    const depth = lamp.centerZ + lamp.facing * FLOOR_THROW;
+    for (const [index, emitter] of lamp.emitters.entries()) {
+        const phase = angle + FULL_TURN * index / lamp.emitters.length;
+        const targetX = lamp.x * .78 + 2.5 * Math.cos(phase);
+        const targetZ = depth + lamp.facing * 2 * Math.sin(phase);
+        const aim = projectBeamAim(project, targetX, targetZ, .16);
+        drawBeam(context, { emitter, lensRadius: lamp.lensRadius }, aim, level, color);
+    }
+}
+
+function drawSpider(context, project, lamp, bars) {
+    const { x, centerZ, facing, halfWidth } = lamp;
+    const spacing = halfWidth * .43;
+    for (const index of [1, 0]) {
+        const { motor, levels } = bars[index];
+        const side = index === 0 ? -1 : 1;
+        const motorRange = motor < spiderCenter ? spiderCenter : 255 - spiderCenter;
+        const sweepX = facing * side * 2.15 * (motor - spiderCenter) / motorRange;
+        const throwDepth = FLOOR_THROW + side * .42;
+        const yaw = Math.atan2(sweepX, throwDepth);
+        const cosYaw = Math.cos(yaw);
+        const sinYaw = Math.sin(yaw);
+        const pivotY = index === 0 ? 3.55 : 3.80;
+        const depth = centerZ + side * .31 * facing;
+        const face = (horizontal, vertical) => project([
+            x + horizontal * cosYaw,
+            pivotY + vertical,
+            depth - horizontal * sinYaw * facing
+        ]);
+        const rectangle = (center, width, height) => path(context, [
+            face(center - width, -height), face(center + width, -height),
+            face(center + width, height), face(center - width, height)
+        ]);
+        const lenses = spiderBars[index].colors.map((color, lens) => ({
+            center: (lens - 1.5) * spacing,
+            rgb: spiderColors[color],
+            level: levels[lens]
+        }));
+
+        const targetZ = depth + facing * throwDepth;
+        for (const { center, rgb, level } of lenses) {
+            if (!(level > 0)) continue;
+            const emitter = face(center, 0);
+            const lensRadius = Math.max(1, Math.abs(face(center + spacing * .35, 0).x - emitter.x));
+            const targetX = x + center * 1.6 + sweepX;
+            const aim = projectBeamAim(project, targetX, targetZ, .14);
+            drawBeam(context, { emitter, lensRadius }, aim, level, rgb);
+        }
+
+        rectangle(0, halfWidth, .122);
+        context.fillStyle = '#202a30';
+        context.fill();
+        context.strokeStyle = '#606e78';
+        context.stroke();
+        for (const { center, rgb, level } of lenses) {
+            rectangle(center, spacing * .40, .083);
+            context.fillStyle = `rgba(${rgb.join(', ')}, ${.23 + .77 * level})`;
+            context.fill();
+            if (level > 0) {
+                rectangle(center, spacing * .23, .024);
+                context.fillStyle = `rgba(255, 255, 255, ${.56 * level})`;
+                context.fill();
+            }
+        }
+    }
+}
+
 function mapDmxToFloor(lamp, { pan, tilt }) {
     const horizontal = Math.max(0, Math.min(MAX_DMX_16_BIT, pan)) / MAX_DMX_16_BIT;
     const depth = Math.max(0, Math.min(MAX_DMX_16_BIT, tilt)) / MAX_DMX_16_BIT;
@@ -205,8 +411,29 @@ function mapDmxToFloor(lamp, { pan, tilt }) {
 }
 
 function createLamps(project, placements, trusses, fixtureRoles) {
-    return placements.map(({ side, x, spacing }, index) => {
+    return placements.map(({ id, side, x, spacing, spider, derby, laser }, index) => {
         const truss = trusses.find(rail => rail.side === side);
+        const centerZ = truss.z + .12 * truss.facing;
+        if (spider) return {
+            index, side, facing: truss.facing, x, spider,
+            halfWidth: Math.min(.57, spacing * .42),
+            centerZ
+        };
+        if (derby) {
+            const halfWidth = Math.min(.58, spacing * .42);
+            const emitters = Array.from({ length: DERBY_BEAMS }, (_, beam) => project([
+                x + (beam - (DERBY_BEAMS - 1) / 2) * halfWidth * .20,
+                3.69,
+                centerZ + .39
+            ]));
+            const lensRadius = Math.max(1, Math.abs(emitters[1].x - emitters[0].x) * .48);
+            return { id, index, side, facing: truss.facing, x, centerZ, halfWidth, derby, emitters, lensRadius };
+        }
+        if (laser) return {
+            index, side, facing: truss.facing, x, centerZ, laser,
+            halfWidth: Math.min(.45, spacing * .40),
+            emitter: project([x, 3.73, centerZ + .29])
+        };
         const halfWidth = Math.min(.39, spacing * .33);
         const beamRadius = Math.min(.81, spacing * .46);
         const emitterZ = truss.z + .38 * truss.facing;
@@ -234,6 +461,9 @@ export class ChaseStage {
         this.zoom = 1;
         this.levels = [];
         this.pose = {};
+        this.derbyAngles = new Map();
+        this.animationFrame = null;
+        this.paintedAt = 0;
         this.width = 0;
         this.height = 0;
         this.density = 0;
@@ -286,8 +516,17 @@ export class ChaseStage {
     render(levels, pose = {}) {
         this.levels = levels;
         this.pose = pose;
+        this.paint();
+    }
+
+    paint() {
         if (!this.context || !this.width) return;
 
+        const now = performance.now();
+        const elapsed = Math.min(100, now - this.paintedAt) / 1000;
+        this.paintedAt = now;
+        const { levels, pose } = this;
+        let animated = false;
         this.context.setTransform(1, 0, 0, 1, 0, 0);
         this.context.drawImage(this.backdrop, 0, 0);
         for (const { canvas, fixtures } of this.layers) {
@@ -296,7 +535,28 @@ export class ChaseStage {
             this.context.setTransform(this.density, 0, 0, this.density, 0, 0);
             for (const lamp of fixtures) {
                 const { index, facing } = lamp;
+                if (lamp.spider) {
+                    const bars = pose.spiders?.[index] ??
+                        sampleSpiderPreview(levels[index], pose.colors?.[index] ?? undefined);
+                    drawSpider(this.context, this.project, lamp, bars);
+                    continue;
+                }
                 if (!(levels[index] > 0)) continue;
+                if (lamp.laser) {
+                    const laser = pose.lasers?.[index] ?? laserPreview;
+                    drawLaser(this.context, this.project, lamp, laser, levels[index], now / 1000);
+                    animated ||= Boolean(laser.motion) || laser.colors.length > 1;
+                    continue;
+                }
+                if (lamp.derby) {
+                    const rate = pose.derbyRates?.[index] ?? derbyPreviewRate;
+                    const previous = this.derbyAngles.get(lamp.id) ?? lamp.id * .37;
+                    const angle = (previous + rate * elapsed) % FULL_TURN;
+                    this.derbyAngles.set(lamp.id, angle);
+                    drawDerby(this.context, this.project, lamp, angle, levels[index], pose.colors?.[index] ?? DERBY_WHITE);
+                    animated ||= rate !== 0;
+                    continue;
+                }
                 let aim = lamp.aim;
                 const dmx = pose.dmxPositions?.[index];
                 const floor = pose.floorTargets?.[index];
@@ -311,6 +571,20 @@ export class ChaseStage {
                 }
                 drawBeam(this.context, lamp, aim, levels[index], pose.colors?.[index]);
             }
+        }
+        this.scheduleAnimation(animated);
+    }
+
+    scheduleAnimation(animated) {
+        if (!animated) {
+            if (this.animationFrame !== null) cancelAnimationFrame(this.animationFrame);
+            this.animationFrame = null;
+        } else if (this.animationFrame === null) {
+            this.animationFrame = requestAnimationFrame(() => {
+                this.animationFrame = null;
+                if (performance.now() - this.paintedAt < 1000 / 30) this.scheduleAnimation(true);
+                else this.paint();
+            });
         }
     }
 }

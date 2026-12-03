@@ -1,5 +1,9 @@
 const storageKey = 'iluminacion.visualizador.trusses';
+const layoutVersion = 2;
 const sides = ['a', 'b'];
+const trussBModels = new Set(['derby', 'spider', 'laser']);
+
+export const trussHalfWidths = Object.freeze({ single: 8.33, a: 7, b: 8.75 });
 
 function loadLayout() {
     try {
@@ -9,16 +13,18 @@ function loadLayout() {
     }
 }
 
-function railPositions(ids, side) {
-    const spacing = 15 / Math.max(1, ids.length - 1);
+function railPositions(ids, side, halfWidth) {
+    const end = halfWidth - .83;
+    const spacing = 2 * end / Math.max(1, ids.length - 1);
     return ids.map((id, index) => [id, {
-        side, position: index + 1, spacing, x: ids.length === 1 ? 0 : -7.5 + spacing * index
+        side, position: index + 1, spacing, x: ids.length === 1 ? 0 : -end + spacing * index
     }]);
 }
 
 export class TrussLayout {
     constructor(panel, onChange) {
         const saved = loadLayout();
+        this.moveSavedFixtures = saved?.version !== layoutVersion;
         this.onChange = onChange;
         this.mode = panel.querySelector('#trussMode');
         this.columns = panel.querySelector('#trussColumns');
@@ -46,7 +52,8 @@ export class TrussLayout {
     }
 
     setFixtures(fixtures) {
-        this.fixtures = new Map(fixtures.map(fixture => [fixture.id, fixture]));
+        this.fixtures = new Map(fixtures.filter(fixture => fixture.activo !== false)
+            .map(fixture => [fixture.id, fixture]));
         const assigned = new Set([...this.rows.a, ...this.rows.b]);
         const counts = this.visibleRows().map(row => row.length);
         for (const id of this.fixtures.keys()) {
@@ -55,7 +62,16 @@ export class TrussLayout {
             this.rows[sides[rail]].push(id);
             counts[rail]++;
         }
-        this.mode.disabled = !fixtures.length;
+        const trussBIds = new Set(fixtures.filter(fixture => trussBModels.has(fixture.model?.trim().toLowerCase()))
+            .map(fixture => fixture.id));
+        const moveToB = id => trussBIds.has(id) && (this.moveSavedFixtures || !assigned.has(id));
+        this.rows.b.push(...this.rows.a.filter(moveToB));
+        this.rows.a = this.rows.a.filter(id => !moveToB(id));
+        if (this.moveSavedFixtures && fixtures.length) {
+            this.moveSavedFixtures = false;
+            this.save();
+        }
+        this.mode.disabled = !this.fixtures.size;
         this.render();
     }
 
@@ -63,12 +79,18 @@ export class TrussLayout {
         return sides.map(side => this.rows[side].filter(id => this.fixtures.has(id)));
     }
 
-    update() {
+    save() {
         try {
-            localStorage.setItem(storageKey, JSON.stringify({ mode: this.mode.value, rows: this.rows }));
+            localStorage.setItem(storageKey, JSON.stringify({
+                version: layoutVersion, mode: this.mode.value, rows: this.rows
+            }));
         } catch {
             // La sesión continúa con la distribución actual si no hay almacenamiento habilitado.
         }
+    }
+
+    update() {
+        this.save();
         this.render();
         this.onChange();
     }
@@ -77,8 +99,9 @@ export class TrussLayout {
         const [a, b] = this.visibleRows();
         this.count.textContent = this.dual ? `A ${a.length} · B ${b.length}` : `${this.fixtures.size} fixtures`;
         this.columns.hidden = !this.dual;
-        this.positions = new Map(this.dual ? [...railPositions(a, 'a'), ...railPositions(b, 'b')] :
-            railPositions([...this.fixtures.keys()], 'a'));
+        this.positions = new Map(this.dual
+            ? [...railPositions(a, 'a', trussHalfWidths.a), ...railPositions(b, 'b', trussHalfWidths.b)]
+            : railPositions([...this.fixtures.keys()], 'a', trussHalfWidths.single));
         if (!this.dual) return;
         for (const [side, ids] of [['a', a], ['b', b]]) {
             if (ids.length) {

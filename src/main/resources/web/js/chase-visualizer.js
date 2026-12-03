@@ -2,10 +2,13 @@ import {
     sampleChase, sampleDownbeatAccent, sampleMirrorSweep, sampleFanOpening, samplePaletteChange,
     blendShowFrames, createShow32Rig, sampleShow32, show32FixtureRole
 } from './chase-pattern.js?v=7';
-import { ChaseStage } from './chase-stage.js?v=7';
-import { TrussLayout } from './chase-truss-layout.js?v=1';
+import { ChaseStage } from './chase-stage.js?v=12';
+import { TrussLayout } from './chase-truss-layout.js?v=2';
 import { sampleStoredMovement } from './chase-movement.js?v=1';
-import { buildLiveProfiles, decodeLiveFrame, sampleLiveShow } from './chase-live-view.js?v=1';
+import { buildLiveProfiles, decodeLiveFrame, sampleLiveShow } from './chase-live-view.js?v=4';
+import { isSpider } from './chase-spider.js?v=1';
+import { isDerby } from './chase-derby.js?v=1';
+import { activeLaserScene, isLaser, needsLaserScene } from './chase-laser.js?v=1';
 
 const stage = new ChaseStage(document.getElementById('chaseStage'));
 const trussLayout = new TrussLayout(document.getElementById('trussLayout'), () => updateStageMount(true));
@@ -187,8 +190,12 @@ function describeUi(sample) {
     meters.forEach(({ row, value, fill, pan, swatch, description }, index) => {
         const angle = sample?.panAngles?.[index];
         const dmx = sample?.dmxPositions?.[index];
-        pan.hidden = !(mirrored || dmx);
-        if (dmx) {
+        const spider = sample?.spiders?.[index];
+        pan.hidden = !(mirrored || dmx || spider);
+        if (spider) {
+            const label = `Motor I ${spider[0].motor} · Motor D ${spider[1].motor}`;
+            if (pan.textContent !== label) pan.textContent = label;
+        } else if (dmx) {
             const label = `Pan ${Math.round(dmx.pan)} · Tilt ${Math.round(dmx.tilt)}`;
             if (pan.textContent !== label) pan.textContent = label;
         } else if (mirrored) {
@@ -202,6 +209,10 @@ function describeUi(sample) {
             const color = sample?.colors?.[index];
             const background = color ? `rgb(${color.join(', ')})` : '';
             if (swatch.style.backgroundColor !== background) swatch.style.backgroundColor = background;
+            const palette = sample?.lasers?.[index]?.colors;
+            const spectrum = palette?.length > 1
+                ? `linear-gradient(90deg, ${palette.map(rgb => `rgb(${rgb.join(', ')})`).join(', ')})` : '';
+            if (swatch.style.backgroundImage !== spectrum) swatch.style.backgroundImage = spectrum;
         }
         if (description) {
             const label = sample?.fixtureDescriptions?.[index] ?? '';
@@ -378,8 +389,15 @@ async function getLiveShowData(path, signal) {
 }
 
 function renderFollowFrame(sync) {
-    if (sync.universes) render(sampleLiveShow(fixtures, sync.profiles, sync.universes));
+    if (sync.universes) render(sampleLiveShow(fixtures, sync.profiles, sync.universes, sync.laserScene));
     else render(null);
+}
+
+async function readActiveLaserScene(signal) {
+    const response = await fetch('/api/shows?group=laser', { signal, cache: 'no-store' });
+    if (!response.ok) return undefined;
+    const { shows } = await response.json();
+    return activeLaserScene(shows);
 }
 
 async function pollLiveShow(sync) {
@@ -394,12 +412,22 @@ async function pollLiveShow(sync) {
         const frame = await getLiveShowData('', request.signal);
         if (followSync !== sync) return;
 
-        if (frame.universes.length !== sync.raw?.length ||
-            frame.universes.some((universe, index) => universe !== sync.raw[index])) {
+        const changed = frame.universes.length !== sync.raw?.length ||
+            frame.universes.some((universe, index) => universe !== sync.raw[index]);
+        if (changed) {
             sync.universes = decodeLiveFrame(frame.universes);
             sync.raw = frame.universes;
-            renderFollowFrame(sync);
         }
+        const previousLaserScene = sync.laserScene;
+        if (!needsLaserScene(fixtures, sync.universes)) {
+            sync.laserScene = undefined;
+            sync.nextLaserLookup = 0;
+        } else if (startedAt >= (sync.nextLaserLookup ?? 0)) {
+            sync.nextLaserLookup = startedAt + 400;
+            sync.laserScene = await readActiveLaserScene(request.signal).catch(() => undefined);
+            if (followSync !== sync) return;
+        }
+        if (changed || sync.laserScene !== previousLaserScene) renderFollowFrame(sync);
         setStatus(frame.artNetConnected ? 'Siguiendo show · Art-Net conectado' : 'Siguiendo show local · Sin nodo Art-Net');
         delay = Math.max(0, delay - (performance.now() - startedAt));
     } catch {
@@ -764,11 +792,14 @@ function renderMeters() {
             const colorHint = document.createElement('span');
             colorHint.className = 'fixture-color';
             colorHint.hidden = true;
-            swatch = document.createElement('span');
-            swatch.className = 'fixture-swatch';
-            swatch.setAttribute('aria-hidden', 'true');
             description = document.createElement('span');
-            colorHint.append(swatch, description);
+            if (!isSpider(fixture)) {
+                swatch = document.createElement('span');
+                swatch.className = 'fixture-swatch';
+                swatch.setAttribute('aria-hidden', 'true');
+                colorHint.append(swatch);
+            }
+            colorHint.append(description);
             row.append(colorHint);
         }
         fragment.append(row);
@@ -824,7 +855,13 @@ function updateFixtureOptions(preferred, restartBeat = false) {
 }
 
 function updateStageMount(preserveFrame = false) {
-    const placements = fixtures.map(fixture => trussLayout.positions.get(fixture.id));
+    const placements = fixtures.map(fixture => ({
+        ...trussLayout.positions.get(fixture.id),
+        id: fixture.id,
+        spider: isSpider(fixture),
+        derby: isDerby(fixture),
+        laser: isLaser(fixture)
+    }));
     placements.forEach(({ side, position }, index) => {
         const mount = meters[index].mount;
         mount.hidden = !trussLayout.dual;
@@ -925,9 +962,10 @@ async function loadFixtures() {
         const response = await fetch('/api/fixtures');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const configuration = await response.json();
-        const active = configuration.fixtures.filter(fixture => fixture.activo !== false)
+        const configured = configuration.fixtures
             .sort((a, b) => a.universe - b.universe || a.address - b.address || a.id - b.id);
-        trussLayout.setFixtures(active);
+        const active = configured.filter(fixture => fixture.activo !== false);
+        trussLayout.setFixtures(configured);
         if (!active.length) {
             groupSelect.replaceChildren(new Option('Sin fixtures activos', ''));
             setStatus('No hay fixtures activos en la configuración.');

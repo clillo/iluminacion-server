@@ -1,3 +1,7 @@
+import { isSpider, spiderBars, spiderCenter } from './chase-spider.js?v=1';
+import { derbyRotationRate, isDerby } from './chase-derby.js?v=1';
+import { isLaser, readLaser } from './chase-laser.js?v=1';
+
 const WHITE = [255, 255, 255];
 const RGBW = new Map([
     ['red', 'red'], ['rojo', 'red'], ['green', 'green'], ['verde', 'green'],
@@ -31,10 +35,29 @@ export function decodeLiveFrame(universes) {
     return universes.map(universe => Uint8Array.from(atob(universe), byte => byte.charCodeAt(0)));
 }
 
-function fixtureState(profile, universes) {
+function fixtureState(fixture, profile, universes, laserScene) {
+    if (isLaser(fixture)) {
+        const laser = readLaser(fixture, universes, laserScene);
+        return { ...laser, dimmer: laser.level, position: null };
+    }
     const universe = universes[profile?.universe - 1];
     if (!universe) return { level: 0, dimmer: null, color: null, description: 'Sin perfil visual', position: null };
     const read = name => universe[profile.channels.get(name)];
+    const dimmerByte = read('master dimmer') ?? read('dimmer');
+    let dimmer = dimmerByte === undefined ? null : dimmerByte / 255;
+
+    if (isSpider(fixture)) {
+        const spider = spiderBars.map(({ bank, motor, position, colors }) => {
+            const channels = profile.banks.get(bank);
+            return {
+                motor: read(motor) ?? read(position) ?? spiderCenter,
+                levels: colors.map(color => (dimmer ?? 1) * (universe[channels?.[color]] ?? 0) / 255)
+            };
+        });
+        const level = Math.max(...spider.flatMap(bar => bar.levels));
+        return { level, dimmer: dimmer ?? level, color: null, description: '2 barras RGBW', position: null, spider };
+    }
+
     const pan = read('pan');
     const tilt = read('tilt');
     const position = pan === undefined && tilt === undefined ? null : {
@@ -42,8 +65,6 @@ function fixtureState(profile, universes) {
         tilt: tilt === undefined ? 32768 : 256 * tilt + (read('tilt fine') ?? 0)
     };
 
-    const dimmerByte = read('master dimmer') ?? read('dimmer');
-    let dimmer = dimmerByte === undefined ? null : dimmerByte / 255;
     const wheel = read('color wheel');
     if (wheel !== undefined) {
         const slot = profile.wheelSlots[wheel];
@@ -66,6 +87,10 @@ function fixtureState(profile, universes) {
         const strength = peak / 255;
         const level = (dimmer ?? 1) * strength;
         dimmer ??= strength;
+        if (isDerby(fixture)) {
+            const derbyRate = derbyRotationRate(read('gobo wheel'));
+            return { level, dimmer, color, description: derbyRate ? 'RGBW · Giro' : 'RGBW · Fijo', position, derbyRate };
+        }
         return { level, dimmer, color, description: 'RGB / blanco', position };
     }
 
@@ -75,13 +100,16 @@ function fixtureState(profile, universes) {
     };
 }
 
-export function sampleLiveShow(fixtures, profiles, universes) {
-    const states = fixtures.map(fixture => fixtureState(profiles.get(fixture.id), universes));
+export function sampleLiveShow(fixtures, profiles, universes, laserScene) {
+    const states = fixtures.map(fixture => fixtureState(fixture, profiles.get(fixture.id), universes, laserScene));
     return {
         levels: states.map(state => state.level),
         intensities: states.map(state => state.dimmer),
         colors: states.map(state => state.color),
         fixtureDescriptions: states.map(state => state.description),
-        dmxPositions: states.map(state => state.position)
+        dmxPositions: states.map(state => state.position),
+        spiders: states.map(state => state.spider),
+        derbyRates: states.map(state => state.derbyRate),
+        lasers: states.map(state => state.laser)
     };
 }
