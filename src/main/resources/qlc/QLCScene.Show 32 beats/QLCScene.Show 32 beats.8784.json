@@ -1,0 +1,86 @@
+{
+  "id": 8784,
+  "type": "Scene",
+  "name": "Apagar Show de 32 beats",
+  "path": "Show 32 beats",
+  "blackout": true,
+  "points": [
+    {
+      "fixture": 8,
+      "fixtureRobotic": true,
+      "channelType": "DIMMER",
+      "value": 0
+    },
+    {
+      "fixture": 10,
+      "fixtureRobotic": true,
+      "channelType": "DIMMER",
+      "value": 0
+    },
+    {
+      "fixture": 11,
+      "fixtureRobotic": true,
+      "channelType": "DIMMER",
+      "value": 0
+    },
+    {
+      "fixture": 18,
+      "fixtureRobotic": true,
+      "channelType": "DIMMER",
+      "value": 0
+    },
+    {
+      "fixture": 20,
+      "fixtureRobotic": true,
+      "channelType": "DIMMER",
+      "value": 0
+    },
+    {
+      "fixture": 21,
+      "fixtureRobotic": true,
+      "channelType": "DIMMER",
+      "value": 0
+    },
+    {
+      "fixture": 22,
+      "fixtureRobotic": true,
+      "channelType": "DIMMER",
+      "value": 0
+    },
+    {
+      "fixture": 23,
+      "fixtureRobotic": true,
+      "channelType": "DIMMER",
+      "value": 0
+    },
+    {
+      "fixture": 3,
+      "channel": 0,
+      "value": 0
+    },
+    {
+      "fixture": 14,
+      "fixtureRobotic": true,
+      "channelType": "DIMMER",
+      "value": 0
+    },
+    {
+      "fixture": 15,
+      "fixtureRobotic": true,
+      "channelType": "DIMMER",
+      "value": 0
+    },
+    {
+      "fixture": 16,
+      "fixtureRobotic": true,
+      "channelType": "DIMMER",
+      "value": 0
+    },
+    {
+      "fixture": 17,
+      "fixtureRobotic": true,
+      "channelType": "DIMMER",
+      "value": 0
+    }
+  ]
+}

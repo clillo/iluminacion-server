@@ -29,6 +29,7 @@ public class ControllerSeqPanel extends JPanel implements ActionListener, VDJBMP
 
     private final RunOrderTypePicker runOrderTypePicker = new RunOrderTypePicker();
 
+    private final JRadioButton autoTime = new JRadioButton("Auto (VirtualDJ / local)");
     private final JRadioButton universalTime = new JRadioButton("Universal Time");
     private final JRadioButton beatD4 = new JRadioButton("Beat / 4");
     private final JRadioButton beatD2 = new JRadioButton("Beat / 2");
@@ -61,24 +62,25 @@ public class ControllerSeqPanel extends JPanel implements ActionListener, VDJBMP
         runOrderTypePicker.setBounds(10,100,200,130);
         this.add(runOrderTypePicker);
 
-        universalTime.setBounds(10,250,140,30);
-        beatD4.setBounds(10,280,140,30);
-        beatD2.setBounds(10,310,140,30);
-        beatX1.setBounds(10,340,140,30);
-        beatX2.setBounds(10,370,140,30);
-        beatX4.setBounds(10,400,140,30);
-        beatX8.setBounds(10,430,140,30);
-        beatX16.setBounds(10,460,140,30);
+        autoTime.setBounds(10,250,200,30);
+        universalTime.setBounds(10,280,140,30);
+        beatD4.setBounds(10,310,140,30);
+        beatD2.setBounds(10,340,140,30);
+        beatX1.setBounds(10,370,140,30);
+        beatX2.setBounds(10,400,140,30);
+        beatX4.setBounds(10,430,140,30);
+        beatX8.setBounds(10,460,140,30);
+        beatX16.setBounds(10,490,140,30);
 
-        addToButtonGroup(this, universalTime, beatD4, beatD2, beatX1, beatX2, beatX4, beatX8, beatX16);
+        addToButtonGroup(this, autoTime, universalTime, beatD4, beatD2, beatX1, beatX2, beatX4, beatX8, beatX16);
 
-        universalTime.setSelected(true);
+        autoTime.setSelected(true);
         runOrderTypePicker.setVisible(false);
 
         btnSave.setText("Save");
-        btnSave.setBounds(10, 500, 120, 20);
+        btnSave.setBounds(10, 530, 120, 20);
         btnEdit.setText("Edit");
-        btnEdit.setBounds(10, 540, 120, 20);
+        btnEdit.setBounds(10, 570, 120, 20);
         this.add(btnSave);
         this.add(btnEdit);
         btnSave.addActionListener(this);
@@ -107,7 +109,8 @@ public class ControllerSeqPanel extends JPanel implements ActionListener, VDJBMP
         updatingClock = true;
         try {
             var type = showSelected == null ? null : showSelected.getVdjType();
-            switch (type == null ? IOS2LEventListener.Type.UNIVERSAL : type) {
+            switch (type == null ? IOS2LEventListener.Type.AUTO : type) {
+                case AUTO -> autoTime.setSelected(true);
                 case UNIVERSAL -> universalTime.setSelected(true);
                 case BEAT_X_1 -> beatX1.setSelected(true);
                 case BEAT_X_2 -> beatX2.setSelected(true);
@@ -223,7 +226,7 @@ public class ControllerSeqPanel extends JPanel implements ActionListener, VDJBMP
         if (beatD4.isSelected())
             return IOS2LEventListener.Type.BEAT_D_4;
 
-        return null;
+        return IOS2LEventListener.Type.AUTO;
     }
 
     @Override

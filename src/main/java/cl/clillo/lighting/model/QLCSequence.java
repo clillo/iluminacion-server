@@ -2,6 +2,7 @@ package cl.clillo.lighting.model;
 
 import cl.clillo.lighting.config.FixtureListBuilder;
 import cl.clillo.lighting.executor.IOS2LEventListener;
+import cl.clillo.lighting.fixture.qlc.QLCFixture;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -36,7 +37,8 @@ public class QLCSequence extends QLCFunction implements Sequenceable{
     private final QLCSpeed qlcSpeed;
     private final Set<Integer> dimmerChannelSet;
     @Getter
-    private volatile IOS2LEventListener.Type vdjType;
+    private volatile IOS2LEventListener.Type vdjType = IOS2LEventListener.Type.AUTO;
+    private JsonNode beatFrames;
     @Getter
     private Boolean useRandomColors = false;
     @Getter
@@ -90,7 +92,15 @@ public class QLCSequence extends QLCFunction implements Sequenceable{
     }
 
     public void setVdjType(IOS2LEventListener.Type vdjType) {
-        this.vdjType = vdjType;
+        this.vdjType = vdjType == null ? IOS2LEventListener.Type.AUTO : vdjType;
+    }
+
+    public int getSamplesPerBeat() {
+        return beatFrames == null ? 0 : beatFrames.path("samplesPerBeat").asInt();
+    }
+
+    public int getBeatFrameReferenceBpm() {
+        return beatFrames == null ? 0 : beatFrames.path("referenceBpm").asInt();
     }
 
     @Override
@@ -195,6 +205,10 @@ public class QLCSequence extends QLCFunction implements Sequenceable{
             root.put("direction", direction.name());
         if (vdjType != null)
             root.put("vdjType", vdjType.name());
+        if (beatFrames != null) {
+            root.set("beatFrames", beatFrames);
+            return;
+        }
         final ArrayNode steps = ConfigJsonIO.createArray();
         for (QLCStep step : qlcStepList) {
             if (step instanceof QLCFakeStep)
@@ -217,10 +231,65 @@ public class QLCSequence extends QLCFunction implements Sequenceable{
      */
     public static QLCSequence readFromJson(final FixtureListBuilder fixtureListBuilder, final File file) throws IOException {
         final JsonNode root = ConfigJsonIO.readTree(file);
-        final QLCSequence sequence = ConfigJsonIO.isBeeEyeEffect(root)
-                ? readFromBeeEyeJson(fixtureListBuilder, root) : readFromChannelJson(fixtureListBuilder, root);
+        final QLCSequence sequence;
+        if (root.has("beatFrames")) sequence = readBeatFrames(fixtureListBuilder, root);
+        else if (ConfigJsonIO.isBeeEyeEffect(root)) sequence = readFromBeeEyeJson(fixtureListBuilder, root);
+        else sequence = readFromChannelJson(fixtureListBuilder, root);
         final String vdjType = ConfigJsonIO.text(root, "vdjType", null);
         if (vdjType != null) sequence.setVdjType(IOS2LEventListener.Type.valueOf(vdjType));
+        return sequence;
+    }
+
+    private record FrameChannel(QLCFixture fixture, int channel) { }
+
+    private static QLCSequence readBeatFrames(FixtureListBuilder fixtures, JsonNode root) throws IOException {
+        JsonNode data = root.path("beatFrames");
+        JsonNode channelsJson = data.path("channels");
+        JsonNode framesJson = data.path("frames");
+        int samples = data.path("samplesPerBeat").asInt();
+        int referenceBpm = data.path("referenceBpm").asInt();
+        if (samples < 1 || samples > 64 || referenceBpm < 30 || referenceBpm > 300 ||
+                !channelsJson.isArray() || channelsJson.isEmpty() || !framesJson.isArray() || framesJson.isEmpty()) {
+            throw new IOException("Fotogramas por beat inválidos en secuencia #" + root.path("id").asInt());
+        }
+
+        var channels = new ArrayList<FrameChannel>();
+        for (JsonNode entry : channelsJson) {
+            QLCFixture fixture = fixtures.getFixture(entry.path("fixture").asInt(-1));
+            int channel = -1;
+            if (fixture != null && fixture.isActive() && fixture.getUniverse() >= 1 && fixture.getUniverse() <= 2) {
+                String name = entry.path("name").asText();
+                String[] fixtureChannels = fixture.getFixtureModel().getChannels();
+                for (int i = 0; i < fixtureChannels.length; i++) {
+                    if (name.equalsIgnoreCase(fixtureChannels[i]) && fixture.getDMXChannel(i) >= 0 &&
+                            fixture.getDMXChannel(i) < 512) {
+                        channel = i;
+                        break;
+                    }
+                }
+            }
+            channels.add(channel == -1 ? null : new FrameChannel(fixture, channel));
+        }
+
+        var steps = new ArrayList<QLCStep>();
+        for (JsonNode frame : framesJson) {
+            if (!frame.isArray() || frame.size() != channels.size()) {
+                throw new IOException("Cantidad de canales inválida en fotograma " + steps.size());
+            }
+            var points = new ArrayList<QLCPoint>();
+            for (int i = 0; i < channels.size(); i++) {
+                var channel = channels.get(i);
+                if (channel != null) {
+                    points.add(QLCPoint.buildRawPoint(channel.fixture(), channel.channel(),
+                            Math.clamp(frame.get(i).asInt(), 0, 255)));
+                }
+            }
+            steps.add(QLCStep.builder().id(steps.size()).pointList(points).build());
+        }
+        var sequence = new QLCSequence(root.path("id").asInt(), "Sequence", root.path("name").asText(),
+                root.path("path").asText(), QLCDirection.FORWARD, QLCRunOrder.LOOP, steps, null,
+                QLCSpeed.builder().build());
+        sequence.beatFrames = data;
         return sequence;
     }
 

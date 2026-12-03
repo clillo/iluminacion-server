@@ -5,7 +5,7 @@
   "path": "RGBW",
   "order": "LOOP",
   "direction": "FORWARD",
-  "vdjType": "UNIVERSAL",
+  "vdjType": "AUTO",
   "steps": [
     {
       "id": 0,

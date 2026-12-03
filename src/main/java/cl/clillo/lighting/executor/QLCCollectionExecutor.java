@@ -3,6 +3,7 @@ package cl.clillo.lighting.executor;
 import cl.clillo.lighting.gui.controller.MidiButtonFunctionRepository;
 import cl.clillo.lighting.model.Chaser;
 import cl.clillo.lighting.model.QLCCollection;
+import cl.clillo.lighting.model.QLCSequence;
 import cl.clillo.lighting.model.Show;
 import cl.clillo.lighting.model.ShowCollection;
 import lombok.extern.log4j.Log4j2;
@@ -66,7 +67,11 @@ public class QLCCollectionExecutor extends AbstractExecutor {
     private void execute(boolean executing){
         final MidiButtonFunctionRepository midiButtonFunctionRepository = MidiButtonFunctionRepository.getInstance();
         for (Show show: collection.getShowList()) {
-            show.setExecuting(executing);
+            if (!executing) {
+                show.setExecuting(false);
+            } else if (!show.isExecuting() || !(show.getFunction() instanceof QLCSequence)) {
+                show.startAtNanos(collection.getShow().getStartedAtNanos());
+            }
             if (midiButtonFunctionRepository.getButton(show.getId())!=null)
                 midiButtonFunctionRepository.getButton(show.getId()).setExecuting(executing);
         }

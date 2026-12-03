@@ -98,9 +98,17 @@ public class Show implements Comparable<Show> {
     }
 
     public void setExecuting(boolean executing) {
+        setExecuting(executing, System.nanoTime());
+    }
+
+    public void startAtNanos(long startTime) {
+        setExecuting(true, startTime);
+    }
+
+    private void setExecuting(boolean executing, long startTime) {
         this.nextExecutionTime = -1;
         if (executing && !this.executing) {
-            startedAtNanos = System.nanoTime();
+            startedAtNanos = startTime;
             setFirstTimeExecution(true);
         }
         this.executing = executing;

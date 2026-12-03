@@ -5,6 +5,7 @@
   "path": "Generales",
   "blackoutShowId": 160,
   "properties": {
+    "beatReferenceBpm": 120,
     "runOrder": "RANDOM",
     "direction": "FORWARD",
     "speed": "1"

@@ -18,6 +18,8 @@ public class Chaser extends QLCFunction implements Sequenceable{
     private final QLCRunOrder runOrder;
     private int qlcSpeed;
     private Show blackoutShow;
+    private int beatReferenceBpm;
+    private boolean blackoutBetweenSteps = true;
 
     public Chaser(final int id, final String type, final String name, final String path, final QLCDirection direction,
                   final QLCRunOrder runOrder, final int qlcSpeed, final List<ChaserStep> chaserSteps) {
@@ -76,6 +78,8 @@ public class Chaser extends QLCFunction implements Sequenceable{
                 steps);
         if (root.has("blackoutShowId"))
             chaser.setBlackoutShow(collection.getShow(root.path("blackoutShowId").asInt(-1)));
+        chaser.beatReferenceBpm = properties.path("beatReferenceBpm").asInt(0);
+        chaser.blackoutBetweenSteps = properties.path("blackoutBetweenSteps").asBoolean(true);
         return chaser;
     }
 
@@ -88,6 +92,8 @@ public class Chaser extends QLCFunction implements Sequenceable{
         properties.put("runOrder", String.valueOf(runOrder));
         properties.put("direction", String.valueOf(direction));
         properties.put("speed", String.valueOf(qlcSpeed));
+        if (beatReferenceBpm > 0) properties.put("beatReferenceBpm", beatReferenceBpm);
+        if (!blackoutBetweenSteps) properties.put("blackoutBetweenSteps", false);
         root.set("properties", properties);
         final ArrayNode shows = ConfigJsonIO.createArray();
         for (ChaserStep step : chaserSteps) {
@@ -105,6 +111,14 @@ public class Chaser extends QLCFunction implements Sequenceable{
 
     public List<ChaserStep> getChaserSteps() {
         return chaserSteps;
+    }
+
+    public int getBeatReferenceBpm() {
+        return beatReferenceBpm;
+    }
+
+    public boolean isBlackoutBetweenSteps() {
+        return blackoutBetweenSteps;
     }
 
     @Override

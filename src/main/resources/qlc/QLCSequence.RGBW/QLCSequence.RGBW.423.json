@@ -5,7 +5,7 @@
   "path": "RGBW",
   "order": "PINGPONG",
   "direction": "BACKWARD",
-  "vdjType": "UNIVERSAL",
+  "vdjType": "AUTO",
   "steps": [
     {
       "id": 0,

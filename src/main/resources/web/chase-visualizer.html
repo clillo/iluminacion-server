@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#101418">
     <title>Visualizador 3D · Patrones de iluminación</title>
     <link rel="stylesheet" href="/css/config-theme.css?v=1">
-    <link rel="stylesheet" href="/css/chase-visualizer.css?v=8">
+    <link rel="stylesheet" href="/css/chase-visualizer.css?v=9">
 </head>
 <body>
     <main class="container">
@@ -78,7 +78,7 @@
                 <p id="chaseStatus" role="status">Cargando fixtures…</p>
                 <button type="button" class="control-btn auto-button" id="autoChase" aria-pressed="false" disabled>Auto</button>
             </div>
-            <p id="liveHint" class="stage-hint live-hint" hidden>Enciende los fixtures con sus controles habituales. El chase modula sus dimmers y usa el orden que ves en el escenario.</p>
+            <p id="liveHint" class="stage-hint live-hint" hidden>Enciende los fixtures con sus controles habituales. El chase sigue el orden de la lista de fixtures.</p>
         </section>
 
         <section class="panel stage-panel" aria-labelledby="chaseTitle">
@@ -93,7 +93,7 @@
                 </div>
             </div>
             <div class="stage-screen">
-                <canvas id="chaseStage" aria-label="Escenario 3D con los fixtures ordenados de izquierda a derecha"></canvas>
+                <canvas id="chaseStage" aria-label="Vista 3D de la pista y sus trusses"></canvas>
                 <div class="beat-track" aria-hidden="true"><span id="beatProgress"></span></div>
             </div>
             <ol id="showTimeline" class="show-timeline" aria-label="Etapas del show" hidden>
@@ -102,9 +102,33 @@
                 <li><span>Beats 17–24</span>Fundido y abanico</li>
                 <li><span>Beats 25–32</span>Chase a la izquierda y regreso</li>
             </ol>
+            <details id="trussLayout" class="truss-layout">
+                <summary><span>Distribución de fixtures</span><span id="trussCount"></span></summary>
+                <div class="truss-config">
+                    <div class="field">
+                        <label for="trussMode">Montaje</label>
+                        <div class="select-wrap">
+                            <select id="trussMode" disabled>
+                                <option value="dual">Dos trusses enfrentados</option>
+                                <option value="single">Un truss</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="trussColumns" class="truss-columns">
+                        <section aria-labelledby="trussTitleA">
+                            <h3 id="trussTitleA">Truss A · Fondo</h3>
+                            <ol id="trussFixturesA"></ol>
+                        </section>
+                        <section aria-labelledby="trussTitleB">
+                            <h3 id="trussTitleB">Truss B · Frente</h3>
+                            <ol id="trussFixturesB"></ol>
+                        </section>
+                    </div>
+                </div>
+            </details>
             <ol id="chaseFixtures" class="fixture-levels" aria-label="Estado de los fixtures"></ol>
         </section>
     </main>
-    <script type="module" src="/js/chase-visualizer.js?v=11"></script>
+    <script type="module" src="/js/chase-visualizer.js?v=12"></script>
 </body>
 </html>

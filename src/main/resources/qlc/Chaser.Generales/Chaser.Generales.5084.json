@@ -1,0 +1,40 @@
+{
+  "id": 5084,
+  "type": "Chaser",
+  "name": "Secuencia 6 · Show de 32 beats",
+  "path": "Generales",
+  "blackoutShowId": 8784,
+  "properties": {
+    "beatReferenceBpm": 120,
+    "blackoutBetweenSteps": false,
+    "runOrder": "LOOP",
+    "direction": "FORWARD",
+    "speed": "1"
+  },
+  "shows": [
+    {
+      "id": 8780,
+      "fadeIn": 0,
+      "hold": 4000,
+      "fadeOut": 0
+    },
+    {
+      "id": 8781,
+      "fadeIn": 0,
+      "hold": 4000,
+      "fadeOut": 0
+    },
+    {
+      "id": 8782,
+      "fadeIn": 0,
+      "hold": 4000,
+      "fadeOut": 0
+    },
+    {
+      "id": 8783,
+      "fadeIn": 0,
+      "hold": 4000,
+      "fadeOut": 0
+    }
+  ]
+}

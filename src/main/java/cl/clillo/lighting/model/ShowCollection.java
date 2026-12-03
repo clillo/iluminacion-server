@@ -93,6 +93,7 @@ public class ShowCollection {
 
     public void toggleShow(final Show show){
         boolean isExecuting = show.isExecuting();
+        if (isExecuting && show.getFunction() instanceof Chaser) show.getStepExecutor().stop();
 
         for (Show show1: show.getUniqueShow())
             show1.setExecuting(false);

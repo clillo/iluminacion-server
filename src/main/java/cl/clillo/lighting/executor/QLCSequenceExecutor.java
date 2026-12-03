@@ -26,6 +26,12 @@ public class QLCSequenceExecutor extends AbstractExecutor {
     private List<QLCStep> steps;
     private long lastBeatSerial;
     private int lastSubdivision;
+    private long sampledActivation;
+    private long sampledAnchorMillis;
+    private long sampledAnchorBeat;
+    private double sampledAnchorFrame;
+    private double sampledPosition;
+    private int lastSampledFrame;
 
     public QLCSequenceExecutor(final Show show) {
         super(show, ((QLCSequence)show.getFunction()).getQlcStepList());
@@ -35,7 +41,11 @@ public class QLCSequenceExecutor extends AbstractExecutor {
 
     void tick(long now, PlaybackBeat beat) {
         var mode = show.getVdjType();
-        if (mode == null || mode == IOS2LEventListener.Type.UNIVERSAL || beat == null) {
+        if (sequence.getSamplesPerBeat() > 0) {
+            renderBeatFrame(now, mode == IOS2LEventListener.Type.UNIVERSAL ? null : beat);
+            return;
+        }
+        if (mode == IOS2LEventListener.Type.UNIVERSAL || beat == null) {
             if (show.getNextExecutionTime() < now) {
                 useSteps(sequence.getQlcStepList());
                 executeStep(now);
@@ -65,6 +75,43 @@ public class QLCSequenceExecutor extends AbstractExecutor {
         lastSubdivision = subdivision;
         useSteps(sequence.getQlcStepWithoutFade());
         executeStep(now);
+    }
+
+    private void renderBeatFrame(long now, PlaybackBeat beat) {
+        long start = show.getStartedAtNanos();
+        if (sampledActivation != start || show.isFirstTimeExecution()) {
+            sampledActivation = start;
+            sampledAnchorMillis = now;
+            sampledAnchorBeat = 0;
+            sampledAnchorFrame = 0;
+            sampledPosition = 0;
+            lastSampledFrame = -1;
+            show.setFirstTimeExecution(false);
+        }
+
+        int samples = sequence.getSamplesPerBeat();
+        if (beat != null) {
+            if (beat.receivedAtNanos() - start < 0) return;
+            if (sampledAnchorBeat == 0) {
+                sampledAnchorBeat = beat.serial();
+                sampledAnchorFrame = sampledPosition;
+            }
+            sampledPosition = sampledAnchorFrame + (beat.serial() - sampledAnchorBeat + beat.phase()) * samples;
+        } else {
+            if (sampledAnchorBeat != 0) {
+                sampledAnchorBeat = 0;
+                sampledAnchorMillis = now;
+                sampledAnchorFrame = sampledPosition;
+            }
+            sampledPosition = sampledAnchorFrame +
+                    Math.max(0, now - sampledAnchorMillis) * sequence.getBeatFrameReferenceBpm() * samples / 60_000.0;
+        }
+
+        var frames = sequence.getQlcStepWithoutFade();
+        int frame = (int) Math.min(sampledPosition, frames.size() - 1);
+        if (frame == lastSampledFrame) return;
+        for (var point : frames.get(frame).getPointList()) dmx.send(point);
+        lastSampledFrame = frame;
     }
 
     private void useSteps(List<QLCStep> next) {

@@ -2,11 +2,13 @@ import {
     sampleChase, sampleDownbeatAccent, sampleMirrorSweep, sampleFanOpening, samplePaletteChange,
     blendShowFrames, createShow32Rig, sampleShow32, show32FixtureRole
 } from './chase-pattern.js?v=7';
-import { ChaseStage } from './chase-stage.js?v=6';
+import { ChaseStage } from './chase-stage.js?v=7';
+import { TrussLayout } from './chase-truss-layout.js?v=1';
 import { sampleStoredMovement } from './chase-movement.js?v=1';
 import { buildLiveProfiles, decodeLiveFrame, sampleLiveShow } from './chase-live-view.js?v=1';
 
 const stage = new ChaseStage(document.getElementById('chaseStage'));
+const trussLayout = new TrussLayout(document.getElementById('trussLayout'), () => updateStageMount(true));
 const patternSelect = document.getElementById('chasePattern');
 const savedEffectField = document.getElementById('savedEffectField');
 const savedEffectSelect = document.getElementById('savedEffect');
@@ -164,8 +166,10 @@ function describeUi(sample) {
         direction = duration ? (sample ? `Vuelta ${sample.loop}` : `Ciclo de ${duration} beats`) : '';
         if (sample) beat = `Beat ${sample.beatInCycle}/${duration}`;
     } else {
-        direction = fixtures.length === 1 ? 'Un fixture' :
-            sample && sample.to < sample.from ? 'Derecha a izquierda' : 'Izquierda a derecha';
+        const backwards = sample && sample.to < sample.from;
+        if (fixtures.length === 1) direction = 'Un fixture';
+        else if (trussLayout.dual) direction = backwards ? 'Orden inverso' : 'Orden de fixtures';
+        else direction = backwards ? 'Derecha a izquierda' : 'Izquierda a derecha';
         if (sample) beat = `Beat ${sample.step + 1}`;
     }
 
@@ -726,7 +730,10 @@ function renderMeters() {
         const pan = document.createElement('span');
         pan.className = 'fixture-pan';
         pan.hidden = true;
-        row.append(metadata, bar, pan);
+        const mount = document.createElement('span');
+        mount.className = 'fixture-truss';
+        mount.hidden = true;
+        row.append(metadata, bar, pan, mount);
         let swatch;
         let description;
         if (isPaletteChange() || isShow32()) {
@@ -756,7 +763,7 @@ function renderMeters() {
             row.append(colorHint);
         }
         fragment.append(row);
-        return { row, value, fill, pan, swatch, description };
+        return { row, value, fill, pan, mount, swatch, description };
     });
     fixtureList.replaceChildren(fragment);
 }
@@ -807,6 +814,20 @@ function updateFixtureOptions(preferred, restartBeat = false) {
     selectGroup(restartBeat);
 }
 
+function updateStageMount(preserveFrame = false) {
+    const placements = fixtures.map(fixture => trussLayout.positions.get(fixture.id));
+    placements.forEach(({ side, position }, index) => {
+        const mount = meters[index].mount;
+        mount.hidden = !trussLayout.dual;
+        if (!mount.hidden) mount.textContent = `Truss ${side.toUpperCase()} · ${position}`;
+    });
+    stage.setFixtures(placements, {
+        zoom: trussLayout.dual ? 1 : (usesMovingHeads() || isShow32() || usesSavedEffect() || followsLiveShow() ? .86 : 1),
+        roles: isShow32() || followsLiveShow() ? fixtures.map(show32FixtureRole) : [],
+        dual: trussLayout.dual, preserveFrame
+    });
+}
+
 function selectGroup(restartBeat) {
     const group = groupSelect.value === '' ? null : fixtureGroups[Number(groupSelect.value)];
     fixtures = fixturesForPattern(group);
@@ -817,8 +838,7 @@ function selectGroup(restartBeat) {
     const showRoles = isShow32() || followsLiveShow() ? fixtures.map(show32FixtureRole) : [];
     showRig = isShow32() ? createShow32Rig(showRoles) : undefined;
     renderMeters();
-    stage.setFixtures(fixtures.length, usesMovingHeads() || isShow32() || usesSavedEffect() || followsLiveShow() ? .86 : 1,
-        showRoles);
+    updateStageMount();
     if (followSync) {
         renderFollowFrame(followSync);
     } else if (running && fixtures.length) {
@@ -898,6 +918,7 @@ async function loadFixtures() {
         const configuration = await response.json();
         const active = configuration.fixtures.filter(fixture => fixture.activo !== false)
             .sort((a, b) => a.universe - b.universe || a.address - b.address || a.id - b.id);
+        trussLayout.setFixtures(active);
         if (!active.length) {
             groupSelect.replaceChildren(new Option('Sin fixtures activos', ''));
             setStatus('No hay fixtures activos en la configuración.');
@@ -924,4 +945,5 @@ async function loadFixtures() {
 }
 
 updatePattern();
+updateStageMount();
 loadFixtures();
