@@ -34,6 +34,7 @@ const fixtureList = document.getElementById('chaseFixtures');
 const minBpm = Number(bpmInput.min);
 const maxBpm = Number(bpmInput.max);
 const fixtureGroups = [];
+const openLiveMonitor = new URLSearchParams(window.location.search).get('modo') === 'show';
 const savedKinds = new Map([
     ['circle', 'Círculos'],
     ['line', 'Líneas de ida y vuelta'],
@@ -399,7 +400,7 @@ async function pollLiveShow(sync) {
             sync.raw = frame.universes;
             renderFollowFrame(sync);
         }
-        setStatus(frame.artNetConnected ? 'Siguiendo show · Art-Net conectado' : 'Siguiendo show · Sin nodo Art-Net');
+        setStatus(frame.artNetConnected ? 'Siguiendo show · Art-Net conectado' : 'Siguiendo show local · Sin nodo Art-Net');
         delay = Math.max(0, delay - (performance.now() - startedAt));
     } catch {
         if (followSync !== sync) return;
@@ -479,6 +480,7 @@ async function postChase(action, payload, keepalive = false) {
             body: JSON.stringify(payload), signal: controller.signal, keepalive
         });
         const data = await response.json().catch(() => null);
+        if (action === 'start' && response.status === 503 && data?.error) return null;
         if (!response.ok || !data) {
             throw new Error(data?.error || 'Abre el visualizador desde el servidor Java actualizado.');
         }
@@ -539,7 +541,14 @@ async function toggleLiveChase() {
             if (usesOs2l()) payload.os2l = true;
             const state = await postChase('start', payload);
             if (generation !== pageGeneration) {
-                postChase('stop', { id: state.id }, true).catch(() => {});
+                if (state) postChase('stop', { id: state.id }, true).catch(() => {});
+                return;
+            }
+            if (state === null) {
+                outputSelect.value = 'preview';
+                showOutput();
+                setRunning(true);
+                setStatus('Sin nodo Art-Net · Simulación en marcha');
                 return;
             }
             liveId = state.id;
@@ -582,7 +591,7 @@ clockSelect.addEventListener('change', () => {
 function updatePattern() {
     if (followsLiveShow()) {
         title.textContent = 'Seguir show en vivo';
-        patternHint.textContent = 'Muestra el pan, tilt, dimmer y color que prepara el servidor en este momento.';
+        patternHint.textContent = 'Inicia una secuencia en Swing para ver sus luces y movimientos aquí, con o sin nodo Art-Net.';
     } else if (isDownbeatAccent()) {
         title.textContent = 'Acento de compás';
         patternHint.textContent = 'Los fixtures suben juntos en el primer beat y vuelven al nivel base en medio beat.';
@@ -936,7 +945,8 @@ async function loadFixtures() {
             fixtureGroups.push({ name, fixtures: members });
         }
         if (isPaletteChange()) updatePattern();
-        else updateFixtureOptions();
+        else updateFixtureOptions(followsLiveShow() ? '0' : undefined);
+        if (openLiveMonitor && followsLiveShow() && fixtures.length) setRunning(true);
     } catch (error) {
         groupSelect.replaceChildren(new Option('Fixtures no disponibles', ''));
         setStatus('No se pudieron cargar los fixtures.', true);
@@ -944,6 +954,7 @@ async function loadFixtures() {
     }
 }
 
+if (openLiveMonitor) patternSelect.value = 'follow';
 updatePattern();
 updateStageMount();
 loadFixtures();
